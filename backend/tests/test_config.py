@@ -11,6 +11,7 @@ def _settings_kwargs(**overrides):
         "database_url": "postgresql+asyncpg://palace:secret@example.test/palace",
         "openai_api_key": "test-openai-key",
         "openrouter_api_key": "test-openrouter-key",
+        "llm_api_key": "test-llm-key",
         "api_key": "test-api-key",
     }
     values.update(overrides)
@@ -145,7 +146,9 @@ def test_settings_validation_errors_do_not_disclose_secret_inputs() -> None:
 def test_settings_expose_frozen_relationship_classifier_profile() -> None:
     settings = config.Settings(**_settings_kwargs())
 
-    assert settings.relationship_classification_model == "openai/gpt-4.1"
+    # The frozen profile is the sampling identity; the model follows the text
+    # provider and defaults to the refuseless primary.
+    assert settings.relationship_classification_model == "deepseek-v4.1-flash-fast"
     assert settings.relationship_classification_temperature == 0.0
     assert settings.relationship_classification_seed == 1083
     assert settings.relationship_extraction_min_confidence == 0.7
@@ -155,9 +158,7 @@ def test_settings_expose_dedicated_openrouter_vision_chain_defaults() -> None:
     settings = config.Settings(**_settings_kwargs())
 
     assert settings.openrouter_vision_model == "minimax/minimax-m3"
-    assert settings.openrouter_vision_fallback_models == (
-        "openai/gpt-4o-mini,openai/gpt-4.1-mini"
-    )
+    assert settings.openrouter_vision_fallback_models == ""
 
 
 @pytest.mark.parametrize(
@@ -426,18 +427,35 @@ def test_settings_reject_invalid_firecrawl_base_url_when_enabled() -> None:
 # B-03 / M-05: refuse to boot on any credential that is still the exact
 # placeholder published in .env.example.
 @pytest.mark.parametrize(
-    ("field", "value", "match"),
+    ("field", "value", "match", "overrides"),
     [
-        ("api_key", "change_me_api_key", "API_KEY"),
-        ("openai_api_key", "sk-...", "OPENAI_API_KEY"),
-        ("openrouter_api_key", "sk-or-...", "OPENROUTER_API_KEY"),
-        ("credential_pepper", "change_me_api_key", "CREDENTIAL_PEPPER"),
-        ("redis_password", "change_me_redis_password", "REDIS_PASSWORD"),
+        ("api_key", "change_me_api_key", "API_KEY", {}),
+        ("openai_api_key", "sk-...", "OPENAI_API_KEY", {}),
+        # The OpenRouter key is only read when that provider is selected, so its
+        # placeholder is rejected on the OpenRouter route and ignored otherwise.
+        ("openrouter_api_key", "sk-or-...", "OPENROUTER_API_KEY", {"llm_provider": "openrouter"}),
+        # LLM_API_KEY placeholders are rejected by Settings.require_llm_credentials()
+        # when the model client is constructed, not at import, so a migration job
+        # can run before the ExternalSecret that carries the key is applied.
+        # Covered in tests/test_refuseless_text_provider.py.
+        ("credential_pepper", "change_me_api_key", "CREDENTIAL_PEPPER", {}),
+        ("redis_password", "change_me_redis_password", "REDIS_PASSWORD", {}),
     ],
 )
-def test_settings_reject_placeholder_credential_values(field: str, value: str, match: str) -> None:
+def test_settings_reject_placeholder_credential_values(
+    field: str, value: str, match: str, overrides: dict
+) -> None:
     with pytest.raises(ValidationError, match=match):
-        config.Settings(**_settings_kwargs(**{field: value}))
+        config.Settings(**_settings_kwargs(**{field: value}, **overrides))
+
+
+def test_settings_ignore_the_openrouter_placeholder_on_the_refuseless_route() -> None:
+    # A refuseless-only deployment copied from .env.example must still boot with
+    # the untouched OpenRouter placeholder present.
+    settings = config.Settings(**_settings_kwargs(openrouter_api_key="sk-or-..."))
+
+    assert settings.llm_provider == "refuseless"
+    assert settings.openrouter_api_key == "sk-or-..."
 
 
 def test_settings_accept_empty_redis_password_for_unauthenticated_local_redis() -> None:
@@ -596,3 +614,137 @@ def test_typesafe_settings_are_not_validated_while_the_reranker_is_off() -> None
     )
 
     assert settings.typesafe_api_key == ""
+
+
+
+# MiniMax-only generation routing: every text/relationship/vision generation
+# model must resolve to the exact supported MiniMax set. Any other configured
+# value fails visibly at boot instead of quietly routing to a non-MiniMax
+# provider. Embeddings and transcription are untouched.
+def test_settings_default_text_generation_models_are_minimax_m3_and_m27() -> None:
+    settings = config.Settings(**_settings_kwargs())
+
+    assert settings.openrouter_default_model == "minimax/minimax-m3"
+    assert settings.openrouter_fallback_models == "minimax/minimax-m2.7"
+
+
+def test_settings_default_relationship_classifier_follows_text_provider() -> None:
+    assert (
+        config.Settings(**_settings_kwargs()).relationship_classification_model
+        == "deepseek-v4.1-flash-fast"
+    )
+    # An OpenRouter deployment that never set the classifier keeps the
+    # calibrated M3 default instead of inheriting the refuseless id.
+    assert (
+        config.Settings(**_settings_kwargs(llm_provider="openrouter")).relationship_classification_model
+        == "minimax/minimax-m3"
+    )
+
+
+@pytest.mark.parametrize("field", [
+    "openrouter_default_model", "openrouter_fallback_models",
+    "relationship_classification_model", "client_llm_allowed_models",
+])
+def test_settings_accept_explicit_flash_text_candidate(field: str) -> None:
+    settings = config.Settings(
+        **_settings_kwargs(llm_provider="openrouter", **{field: "minimax/minimax-m3.1-flash"})
+    )
+    assert getattr(settings, field) == "minimax/minimax-m3.1-flash"
+    assert settings.openrouter_vision_model == "minimax/minimax-m3"
+
+
+@pytest.mark.parametrize("field", ["openrouter_vision_model", "openrouter_vision_fallback_models"])
+def test_settings_reject_flash_cloud_vision(field: str) -> None:
+    with pytest.raises(ValidationError, match=field.upper()):
+        config.Settings(**_settings_kwargs(**{field: "minimax/minimax-m3.1-flash"}))
+
+
+def test_text_model_capabilities_distinguish_schema_seed_and_reasoning_control() -> None:
+    assert config.text_model_supports("minimax/minimax-m3", "structured_outputs")
+    for model in ("minimax/minimax-m2.7", "minimax/minimax-m3.1-flash"):
+        assert config.text_model_supports(model, "response_format")
+        assert not config.text_model_supports(model, "structured_outputs")
+    for model in ("minimax/minimax-m3", "minimax/minimax-m2.7"):
+        assert config.text_model_supports(model, "seed")
+        assert config.text_model_supports(model, "disable_reasoning")
+    assert not config.text_model_supports("minimax/minimax-m3.1-flash", "seed")
+    assert not config.text_model_supports("minimax/minimax-m3.1-flash", "disable_reasoning")
+
+
+def test_settings_vision_defaults_have_no_gpt_fallback() -> None:
+    settings = config.Settings(**_settings_kwargs())
+
+    assert settings.openrouter_vision_model == "minimax/minimax-m3"
+    assert settings.openrouter_vision_fallback_models == ""
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("openrouter_default_model", "openai/gpt-4.1"),
+        ("openrouter_fallback_models", "nvidia/nemotron-3-super-120b-a12b"),
+        ("relationship_classification_model", "openai/gpt-4.1"),
+        ("openrouter_vision_model", "google/gemini-2.5-flash-lite"),
+        ("openrouter_vision_fallback_models", "openai/gpt-4o-mini,openai/gpt-4.1-mini"),
+        ("client_llm_allowed_models", "openai/gpt-4.1"),
+    ],
+)
+def test_settings_reject_non_minimax_generation_models(field: str, value: str) -> None:
+    with pytest.raises(ValidationError, match=field.upper()):
+        config.Settings(**_settings_kwargs(**{field: value}))
+
+
+def test_settings_preserve_openai_embedding_and_transcription_defaults() -> None:
+    settings = config.Settings(**_settings_kwargs())
+
+    assert settings.embedding_provider == "openai"
+    assert settings.embedding_model == "text-embedding-3-small"
+    assert settings.transcription_provider == "openai"
+    assert settings.whisper_model == "gpt-4o-transcribe-diarize"
+
+# --- Vision provider route (VISION_PROVIDER / VISION_GATEWAY_MODEL) -------------
+
+
+def test_settings_default_to_the_dedicated_refuseless_vision_route() -> None:
+    settings = config.Settings(**_settings_kwargs())
+    assert settings.vision_provider == "custom"
+    assert settings.vision_base_url == "https://api.refuseless.com/v1"
+    assert settings.vision_model == "deepseek-v4.1-flash-fast"
+    # One deployed secret serves text and vision: the vision key falls back to
+    # the text provider key instead of a second secret.
+    assert settings.vision_api_key == "test-llm-key"
+    assert settings.vision_gateway_model == "qwen-vl"
+
+
+def test_settings_accept_gateway_vision_provider() -> None:
+    settings = config.Settings(
+        **_settings_kwargs(vision_provider="Gateway", vision_gateway_model="qwen-vl")
+    )
+    assert settings.vision_provider == "gateway"
+    assert settings.vision_gateway_model == "qwen-vl"
+
+
+def test_settings_reject_unknown_vision_provider() -> None:
+    with pytest.raises(ValidationError, match="VISION_PROVIDER"):
+        config.Settings(**_settings_kwargs(vision_provider="bedrock"))
+
+
+def test_settings_reject_deprecated_vision_gateway_model() -> None:
+    with pytest.raises(ValidationError, match="deprecated"):
+        config.Settings(**_settings_kwargs(vision_provider="gateway", vision_gateway_model="qwen3-vl"))
+
+
+def test_settings_reject_empty_gateway_vision_model() -> None:
+    with pytest.raises(ValidationError, match="VISION_GATEWAY_MODEL"):
+        config.Settings(**_settings_kwargs(vision_provider="gateway", vision_gateway_model="   "))
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_settings_reject_non_positive_vision_max_image_bytes(value: int) -> None:
+    with pytest.raises(ValidationError, match="VISION_MAX_IMAGE_BYTES"):
+        config.Settings(**_settings_kwargs(vision_max_image_bytes=value))
+
+
+def test_settings_reject_non_positive_vision_gateway_timeout() -> None:
+    with pytest.raises(ValidationError, match="VISION_GATEWAY_TIMEOUT_SECONDS"):
+        config.Settings(**_settings_kwargs(vision_gateway_timeout_seconds=0))

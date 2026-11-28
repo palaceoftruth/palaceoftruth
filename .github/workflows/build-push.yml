@@ -162,7 +162,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -250,7 +250,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -266,6 +266,7 @@ jobs:
             uv run --frozen --python 3.12 python ../scripts/verify_migration_roundtrip.py
           DATABASE_URL=postgresql+asyncpg://palace:palace@localhost:5432/palace_migration_gate \
           OPENAI_API_KEY=ci-placeholder OPENROUTER_API_KEY=ci-placeholder API_KEY=ci-test-key \
+          LLM_API_KEY=ci-placeholder-llm-key LLM_BASE_URL=https://llm.invalid/v1 \
             sh -e -c '
               uv run --frozen --python 3.12 alembic check
               PROMOTION_TEST_DATABASE_URL="$DATABASE_URL" \
@@ -328,7 +329,7 @@ jobs:
           version: v3.14.0
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -544,13 +545,23 @@ jobs:
 
       - name: Detect Hermes plugin release inputs
         id: hermes_plugin
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(python3 scripts/package_hermes_memory_plugin.py --print-version)
           TAG="hermes-memory-plugin-v${VERSION}"
           ASSET_BASE="palaceoftruth-hermes-memory-plugin-v${VERSION}"
           BEFORE="${{ github.event.before }}"
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            CHANGED=true
+            # No before-SHA (workflow_dispatch, or a brand-new branch): there is
+            # no diff to inspect. Release only when this version has no release
+            # yet; otherwise the create step would fail on an existing tag and
+            # take the whole build, and chart publication, down with it.
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              CHANGED=false
+            else
+              CHANGED=true
+            fi
           elif git diff --name-only "$BEFORE" "$GITHUB_SHA" -- third_party_plugins/hermes/memory/palaceoftruth scripts/package_hermes_memory_plugin.py | grep -q .; then
             CHANGED=$(python3 scripts/detect_hermes_plugin_release.py --before "$BEFORE" --after "$GITHUB_SHA")
           else
@@ -968,7 +979,16 @@ jobs:
     needs:
       - build-backend
       - build-frontend
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    # always() is required: on the chart_release_only path both build jobs are
+    # SKIPPED, and a job that only lists needs without always() is itself
+    # skipped when its needs are skipped. That made the chart-only path unable
+    # to publish anything. Skipped builds are acceptable here (no image change);
+    # a FAILED build is not, so it is excluded explicitly.
+    if: >-
+      always() &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) &&
+      needs.build-backend.result != 'failure' &&
+      needs.build-frontend.result != 'failure'
     runs-on: palace-trusted-amd64
     timeout-minutes: 20
     permissions:
@@ -1291,6 +1311,16 @@ jobs:
               if gh pr close "$PR_NUMBER" \
                 --comment "Closing because chart release ${RELEASE_PR_VERSION} has been superseded by chart release ${SUPERSEDING_VERSION}."; then
                 echo "Closed superseded chart release PR ${PR_URL}."
+                # A closed PR does not trigger delete_branch_on_merge, so the
+                # branch would stay on the remote forever. Delete it here, after
+                # the close succeeded, or the remote fills with one dead
+                # ci/chart-release-* branch per main commit.
+                if gh api -X DELETE \
+                  "repos/${GITHUB_REPOSITORY}/git/refs/heads/${RELEASE_PR_BRANCH}" --silent; then
+                  echo "Deleted superseded chart release branch ${RELEASE_PR_BRANCH}."
+                else
+                  echo "::warning::Closed ${PR_URL} but could not delete branch ${RELEASE_PR_BRANCH}."
+                fi
               else
                 echo "::warning::Failed to close superseded chart release PR ${PR_URL}."
               fi

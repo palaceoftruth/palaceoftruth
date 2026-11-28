@@ -191,6 +191,51 @@ Banner copy should state:
 
 Use freshness pills for narrow subsystem status, not broad alert messaging.
 
+### Canon vocabulary
+
+Canon is the tenant's authored, authoritative corpus. It is written by a person,
+not generated from captures, and it outranks derived memory when an agent answers.
+
+- **canon**: the authored corpus as a whole. One tenant has one canon.
+- **page**: one document in canon, addressed by `slug`. A page has a `section`, a
+  `status`, and a revision history.
+- **charter**: the canon page with `section = 'charter'` for a room. It states what
+  that room is for. A room has at most one published charter.
+- **digest**: the bounded summary of canon served on connect. Identity, rules, and a
+  page index. It is a view of canon, not a copy of it.
+- **ratify**: a person confirming that a page still matches the room it describes,
+  without editing it. Ratifying moves the confirmation generation forward and clears
+  the drift pill.
+- **binding**: the link between a canon and a git repository. A binding names a repo,
+  a branch, and a default section, and it owns the pages it created. It is a sync
+  source whose `target_kind` is `canon`, so it reuses the existing credential
+  custody, polling, and run records rather than a second pipeline.
+- **sync run**: one pass of a binding over its repository. A run resolves the commit,
+  plans every file against the existing pages, applies the plan, and records what it
+  did to each path. A run never publishes. Its result is evidence of what the file
+  said, not a confirmation that the page is right.
+- **repo page**: a canon page that a binding created from a file. It is a canon page
+  with a file origin, not a new kind of document: same sections, same statuses, same
+  revision history, same digest. A page a person wrote by hand is never overwritten
+  by a run; the run reports a conflict and waits for a person.
+
+**A repo change is evidence, not ratification.** A file that changed updates the
+page and leaves it a draft. A page that was already drifting stays drifting after
+the run, until a person ratifies it. Accepting a repo's text returns the page to
+draft for the same reason: agreeing that a file changed is not agreeing that the
+page is still true.
+
+**A charter is not a snapshot, and the two are never interchangeable.** A snapshot
+is derived from captured items, regenerated when the corpus changes, and can be
+wrong in the same way the corpus is wrong. A charter is written by a person, stays
+fixed until someone edits or ratifies it, and is the authority the snapshot is
+measured against. In the room detail pane the charter always renders above the
+snapshot, always carries its own label, and is never merged into snapshot copy.
+
+When a page falls behind its room, the UI says `drift-suspected` or `stale` using
+the existing freshness pills. Those describe the page's relationship to the room,
+not the room's own freshness.
+
 ## Palace page patterns
 
 ### Empty and pre-built states

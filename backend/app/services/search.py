@@ -23,6 +23,7 @@ from app.schemas.search import (
 from app.services.artifact_citations import build_artifact_citation
 from app.services.embedder import EmbeddingRequestError, EmbeddingService
 from app.services.memory_entries import source_project_from_memory_metadata
+from app.services.item_dates import source_date_evidence
 from app.services.retrieval_provenance import build_retrieval_provenance, classify_retrieval_trust
 from app.services.retrieval_hints import report_retrieval_hint_candidates, score_retrieval_hints_for_items
 from app.services.retrieval_lenses import resolve_retrieval_lens
@@ -75,6 +76,12 @@ _NIST_SOURCE_ROLE_DECOY_PENALTY = 0.14
 _LOW_SIGNAL_SOURCE_PENALTY = 0.08
 _LOW_SIGNAL_TAG_PENALTY = 0.05
 _CURATED_SOURCE_BONUS = {
+    # Authored canon outranks every curated capture type. A canon page is
+    # human-ratified text about this tenant, so when it ties a raw capture on
+    # semantic score the page must win. It sits above the highest existing
+    # curated bonus (0.06) with room to spare, and the body still reaches the
+    # caller only as a snippet.
+    "canon": 0.12,
     "media": 0.06,
     "feed_article": 0.05,
     "pdf": 0.05,
@@ -133,6 +140,7 @@ _DERIVED_ARTIFACT_TAG_KEYS = {
     "conversation-fact": "conversation_fact",
 }
 _ARTIFACT_PROVENANCE_LABELS = {
+    "canon": "Authored canon",
     "canonical_memory": "Canonical memory",
     "legacy_memory_artifact": "Legacy memory artifact",
     "memory_dream": "Memory Dream",
@@ -838,7 +846,18 @@ def _derived_artifact_keys(candidate: _SearchCandidate) -> tuple[str, ...]:
     return tuple(keys)
 
 
+def _is_canon_candidate(candidate: _SearchCandidate) -> bool:
+    """A canon page is authored by a human, so it is never an unsourced capture."""
+    if candidate.source_type == "canon":
+        return True
+    metadata = candidate.item_metadata or {}
+    return isinstance(metadata.get("canon"), dict)
+
+
 def _artifact_provenance(candidate: _SearchCandidate) -> tuple[str, str]:
+    if _is_canon_candidate(candidate):
+        return "canon", _ARTIFACT_PROVENANCE_LABELS["canon"]
+
     derived_keys = _derived_artifact_keys(candidate)
     if derived_keys:
         key = derived_keys[0]
@@ -868,7 +887,12 @@ def _trace_counts(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
 
 def _source_support_level(candidate: _SearchCandidate) -> str | None:
     value = _metadata_value(candidate, "source_support_level")
-    return str(value) if isinstance(value, str) and value else None
+    if isinstance(value, str) and value:
+        return value
+    # Authored canon is a first-party source, never a partial or unsourced one.
+    if _is_canon_candidate(candidate):
+        return "direct_source"
+    return None
 
 
 def _tags_request_derived_artifacts(tags: list[str] | None) -> bool:
@@ -1926,13 +1950,15 @@ class SearchService:
             # A cap is requested: rank candidates within each scope_label before
             # the flat limit applies, so a scope with many close matches cannot
             # use up every slot and starve scopes with fewer, lower-scoring hits.
+            #
+            # Eligibility is resolved once per item, before the embedding join,
+            # and chunk_text is hydrated only for the capped rows. Filtering the
+            # embedding table directly repeated every item predicate once per
+            # embedding (measured: 153786 item lookups, 17.8s on live data).
             semantic_candidates_cte = f"""
-            WITH semantic_ranked AS MATERIALIZED (
+            WITH eligible_scoped_items AS MATERIALIZED (
                 SELECT
-                    e.item_id,
-                    e.chunk_text,
-                    e.chunk_index,
-                    e.{embedding_plan.half_column} <=> CAST(:vec AS halfvec({embedding_plan.dimensions})) AS distance,
+                    i.id,
                     (
                         CASE
                             WHEN COALESCE(
@@ -1946,24 +1972,44 @@ class SearchService:
                             ELSE BTRIM(i.metadata->'memory_entry'->'scope'->>'type')
                         END
                     ) AS scope_label_partition
-                FROM {embedding_plan.table_name} e
-                JOIN items i ON e.item_id = i.id
-                {semantic_candidates_where}
+                FROM items i
+                WHERE {item_eligibility}
+            ),
+            semantic_ranked AS MATERIALIZED (
+                SELECT
+                    e.id AS embedding_id,
+                    e.item_id,
+                    e.chunk_index,
+                    e.{embedding_plan.half_column} <=> CAST(:vec AS halfvec({embedding_plan.dimensions})) AS distance,
+                    eligible.scope_label_partition
+                FROM eligible_scoped_items eligible
+                JOIN {embedding_plan.table_name} e ON e.item_id = eligible.id
+                WHERE TRUE {embedding_plan.profile_filter}
             ),
             semantic_candidates AS MATERIALIZED (
-                SELECT item_id, chunk_text, chunk_index, distance
+                SELECT
+                    capped.item_id,
+                    hydrate.chunk_text,
+                    capped.chunk_index,
+                    capped.distance
                 FROM (
-                    SELECT
-                        item_id, chunk_text, chunk_index, distance,
-                        ROW_NUMBER() OVER (
-                            PARTITION BY scope_label_partition
-                            ORDER BY distance ASC
-                        ) AS rn
-                    FROM semantic_ranked
-                ) ranked_by_scope
-                WHERE rn <= :per_scope_candidate_cap
-                ORDER BY distance ASC
-                LIMIT :semantic_candidate_limit
+                    SELECT embedding_id, item_id, chunk_index, distance
+                    FROM (
+                        SELECT
+                            embedding_id, item_id, chunk_index, distance,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY scope_label_partition
+                                ORDER BY distance ASC
+                            ) AS rn
+                        FROM semantic_ranked
+                    ) ranked_by_scope
+                    WHERE rn <= :per_scope_candidate_cap
+                    ORDER BY ranked_by_scope.distance ASC
+                    LIMIT :semantic_candidate_limit
+                ) capped
+                JOIN {embedding_plan.table_name} hydrate
+                  ON hydrate.id = capped.embedding_id
+                ORDER BY capped.distance ASC
             ),
             """
         guarded_result_prefix = ", guarded_results AS (" if selective_rooms else ""
@@ -2538,6 +2584,7 @@ class SearchService:
                     source_item_id=source_item_id,
                     source_span=source_span,
                     created_at=candidate.created_at,
+                    **source_date_evidence(candidate.item_metadata),
                     chunk_text=candidate.chunk_text,
                     chunk_index=candidate.chunk_index,
                     score=float(adjusted_score),

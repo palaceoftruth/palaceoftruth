@@ -14,7 +14,12 @@ from app.embedding_profile import resolve_embedding_profile
 from app.models.embedding import Embedding
 from app.models.item import Item
 from app.models.job import Job, JobAttempt, JobProgressEvent
-from app.pipelines.base import BasePipeline, stable_merge_tags
+from app.pipelines.base import (
+    MAX_ITEM_TITLE_CHARS,
+    BasePipeline,
+    promote_metadata_title,
+    stable_merge_tags,
+)
 from app.pipelines.youtube import MediaPendingAvailabilityError, MediaPipeline, MediaTranscriptionLimitError, TranscriptionChunk
 from app.pipelines.youtube import (
     LocalWhisperXTranscriptionProvider,
@@ -2173,3 +2178,194 @@ async def test_local_whisperx_uses_split_connect_timeout(monkeypatch, tmp_path: 
     timeout = captured["timeout"]
     assert timeout.connect == 3.0
     assert timeout.read == 5400
+
+
+LIVE_REEL_TRANSCRIPT = (
+    "[00:00:01] SPEAKER 03: All I guess it's good.\n"
+    "[00:00:06] SPEAKER 03: All right, good morning, everybody.\n"
+    "[00:00:11] SPEAKER 02: Welcome to Christ's church.\n"
+    "[00:00:13] SPEAKER 02: Let's all stand together and we'll sing some songs.\n"
+)
+
+
+class TitledPipeline(BasePipeline):
+    async def extract(self, **_kwargs):
+        return (
+            LIVE_REEL_TRANSCRIPT,
+            {
+                "title": "Christ's Church of the Roanoke Valley on Reels",
+                "channel": "Christ's Church of the Roanoke Valley",
+                "author": "Christ's Church of the Roanoke Valley",
+                "upload_date": "20261101",
+                "duration_seconds": 3921.8,
+            },
+        )
+
+
+def _media_item(title: str, url: str) -> Item:
+    return Item(
+        id=uuid.uuid4(),
+        tenant_id="tenant-a",
+        title=title,
+        source_type="media",
+        source_url=url,
+        status="processing",
+        tags=[],
+        categories=[],
+    )
+
+
+def test_promote_metadata_title_replaces_a_url_placeholder_with_a_real_title() -> None:
+    url = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+    item = _media_item(url, url)
+
+    assert promote_metadata_title(item, {"title": "Big Buck Bunny 60fps 4K", "channel": "Blender"}) is True
+    assert item.title == "Big Buck Bunny 60fps 4K"
+
+
+def test_promote_metadata_title_keeps_a_title_that_did_not_come_from_the_url() -> None:
+    url = "https://example.com/watch?v=1"
+    item = _media_item("My own note about this talk", url)
+
+    assert promote_metadata_title(item, {"title": "Source supplied title"}) is False
+    assert item.title == "My own note about this talk"
+
+
+def test_promote_metadata_title_ignores_missing_blank_and_non_string_titles() -> None:
+    url = "https://example.com/watch?v=1"
+    item = _media_item(url, url)
+
+    assert promote_metadata_title(item, {}) is False
+    assert promote_metadata_title(item, {"title": "   "}) is False
+    assert promote_metadata_title(item, {"title": None}) is False
+    assert promote_metadata_title(item, {"title": 42}) is False
+    assert item.title == url
+
+
+def test_promote_metadata_title_collapses_whitespace_and_caps_length() -> None:
+    url = "https://example.com/watch?v=1"
+    item = _media_item(url, url)
+
+    assert promote_metadata_title(item, {"title": "  A\n\n  B  "}) is True
+    assert item.title == "A B"
+
+    long_item = _media_item(url, url)
+    assert promote_metadata_title(long_item, {"title": "x" * 900}) is True
+    assert len(long_item.title) == MAX_ITEM_TITLE_CHARS
+
+
+def test_promote_metadata_title_labels_a_page_reel_with_page_and_date() -> None:
+    url = "https://www.facebook.com/reel/1234567890"
+    item = _media_item(url, url)
+    metadata = {
+        "title": "Christ's Church of the Roanoke Valley on Reels",
+        "channel": "Christ's Church of the Roanoke Valley",
+        "author": "Christ's Church of the Roanoke Valley",
+        "description": "",
+        "upload_date": "20261101",
+    }
+
+    assert promote_metadata_title(item, metadata) is True
+    assert item.title == "Christ's Church of the Roanoke Valley \u00b7 2026-11-01"
+
+
+def test_promote_metadata_title_appends_the_reel_title_when_one_exists() -> None:
+    url = "https://www.facebook.com/reel/1234567890"
+    item = _media_item(url, url)
+    metadata = {
+        "title": "Some Page on Reels",
+        "channel": "Some Page",
+        "description": "The Prodigal Son, part 2",
+        "upload_date": "20261101",
+    }
+
+    assert promote_metadata_title(item, metadata) is True
+    assert item.title == "Some Page \u00b7 2026-11-01 \u00b7 The Prodigal Son, part 2"
+
+
+def test_promote_metadata_title_never_uses_the_transcript_as_a_title() -> None:
+    url = "https://www.facebook.com/reel/1234567890"
+    item = _media_item(url, url)
+    metadata = {
+        "title": "Christ's Church of the Roanoke Valley on Reels",
+        "channel": "Christ's Church of the Roanoke Valley",
+        "description": "",
+        "upload_date": "20261101",
+    }
+
+    assert promote_metadata_title(item, metadata) is True
+    assert item.title == "Christ's Church of the Roanoke Valley \u00b7 2026-11-01"
+    assert "good morning" not in item.title.casefold()
+
+
+def test_promote_metadata_title_rejects_a_bare_page_name_used_as_the_title() -> None:
+    url = "https://www.facebook.com/reel/1234567890"
+    item = _media_item(url, url)
+    metadata = {
+        "title": "Some Page",
+        "channel": "Some Page",
+        "published_at": "2026-11-01T09:00:00Z",
+    }
+
+    assert promote_metadata_title(item, metadata) is True
+    assert item.title == "Some Page \u00b7 2026-11-01"
+
+
+def test_promote_metadata_title_recovers_the_page_name_from_the_suffix() -> None:
+    url = "https://www.facebook.com/reel/1234567890"
+    item = _media_item(url, url)
+
+    assert promote_metadata_title(item, {"title": "Some Page on Reels", "upload_date": "20261101"}) is True
+    assert item.title == "Some Page \u00b7 2026-11-01"
+
+
+def test_promote_metadata_title_uses_the_page_name_when_there_is_no_date() -> None:
+    url = "https://www.facebook.com/reel/1234567890"
+    item = _media_item(url, url)
+
+    assert promote_metadata_title(item, {"title": "Some Page on Reels"}) is True
+    assert item.title == "Some Page"
+
+
+def test_promote_metadata_title_keeps_a_real_title_that_ends_like_a_page_title() -> None:
+    url = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+    item = _media_item(url, url)
+
+    assert promote_metadata_title(item, {"title": "Big Buck Bunny 60fps 4K", "channel": "Blender"}) is True
+    assert item.title == "Big Buck Bunny 60fps 4K"
+
+
+@pytest.mark.asyncio
+async def test_media_pipeline_labels_a_page_reel_with_page_date_and_no_transcript_text(
+    monkeypatch,
+) -> None:
+    @asynccontextmanager
+    async def distributed_slot(_tenant_id: str):
+        yield
+
+    monkeypatch.setattr(
+        "app.services.llm_admission._distributed_tenant_llm_slot",
+        distributed_slot,
+    )
+    url = "https://www.facebook.com/share/v/1CgB8cu5HQ/"
+    item_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+    item = _media_item(url, url)
+    item.id = item_id
+    job = Job(
+        id=job_id,
+        item_id=item_id,
+        job_type="media",
+        tenant_id="tenant-a",
+        status="queued",
+        progress=0,
+    )
+    session = FakePipelineSession(job=job, item=item)
+    pipeline = TitledPipeline(session, FakeEmbedder(), TaxonomyFakeLlm())  # type: ignore[arg-type]
+
+    result = await pipeline.process(job_id, tenant_id="tenant-a")
+
+    assert result == item_id
+    assert item.title == "Christ's Church of the Roanoke Valley \u00b7 2026-11-01"
+    assert item.status == "ready"
+    assert item.metadata_["title"] == "Christ's Church of the Roanoke Valley on Reels"
