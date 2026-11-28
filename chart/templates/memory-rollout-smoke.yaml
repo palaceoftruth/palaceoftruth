@@ -21,6 +21,21 @@ rules:
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
+  # health_kubernetes_alerts reads namespace events for OOM evidence. The
+  # missing rule made every run raise ControlError('event query failed').
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
+  # health_runtime_binding reads the live HelmRelease to bind the running
+  # images to the installed artifact. Without this rule the read was 403.
+  - apiGroups: ["helm.toolkit.fluxcd.io"]
+    resources: ["helmreleases"]
+    verbs: ["get", "list"]
+  # It also walks Deployment -> ReplicaSet -> Pod ownership to prove every
+  # replica belongs to the current template.
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -50,8 +65,11 @@ metadata:
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     # Run after Helm has waited for normal workload resources. Failed smoke
     # Jobs stay available for diagnosis until the next hook creation.
+    # Distinct weight above the tenant RLS enforcement hook (weight 10) so RLS
+    # runs first. Equal weights would order alphabetically and let a failed
+    # memory-rollout-smoke hook block RLS enforcement.
     helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-weight: "10"
+    helm.sh/hook-weight: "20"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
   backoffLimit: 0
@@ -82,6 +100,9 @@ spec:
             - -m
             - scripts.check_memory_rollout_smoke
           args:
+            # Automatic controller actions never receive bounded POST mode.
+            - --mode
+            - read-only
             - --target-name
             - {{ default .Release.Namespace .Values.memoryRolloutSmoke.targetName | quote }}
             - --api-base-url

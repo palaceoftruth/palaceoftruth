@@ -1,4 +1,5 @@
 import asyncio
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -70,6 +71,8 @@ class _FakeDB:
 
     async def execute(self, sql, params=None):
         self.last_sql = str(sql)
+        if "selective_room_probe" in self.last_sql:
+            return _FakeResult([SimpleNamespace(use_selective=False)])
         if params is None:
             return _FakeResult(self.hint_rows)
         if "min_chunk" in params:
@@ -270,6 +273,142 @@ def test_vector_search_partitions_semantic_candidates_by_scope_when_cap_given() 
     assert "scope_label_partition" in db.last_sql
     assert "rn <= :per_scope_candidate_cap" in db.last_sql
     assert db.last_params["per_scope_candidate_cap"] == 5
+
+
+def test_vector_search_per_scope_cap_resolves_item_eligibility_once_before_embedding_join() -> None:
+    db = _FakeDB()
+    service = SearchService(db, _FakeEmbedder(), tenant_id="default")
+
+    asyncio.run(
+        service.vector_search(
+            query="test",
+            scope_labels=["workspace/a", "workspace/b"],
+            room_ids=[uuid.uuid4()],
+            tags=["ops"],
+            date_from=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            per_scope_candidate_cap=5,
+        )
+    )
+
+    sql = db.last_sql
+    assert sql is not None
+    eligible_cte = sql[
+        sql.index("eligible_scoped_items AS MATERIALIZED"):
+        sql.index("semantic_ranked AS MATERIALIZED")
+    ]
+    # Eligibility is resolved against items only: one pass per item, and no
+    # embedding column is touched while the item predicates are computed.
+    assert "FROM items i" in eligible_cte
+    assert "JOIN" not in eligible_cte
+    assert re.search(r"\be\.", eligible_cte) is None
+    assert "i.id," in eligible_cte
+    assert "AS scope_label_partition" in eligible_cte
+    # Tenant isolation, currentness, room, scope, tag, and date gates all stay
+    # inside the once-per-item eligibility pass.
+    assert "i.tenant_id = :tenant_id" in eligible_cte
+    assert "i.status = 'ready'" in eligible_cte
+    assert "i.deleted_at IS NULL" in eligible_cte
+    assert "FROM memory_entries current_me" in eligible_cte
+    assert "FROM source_records current_sr" in eligible_cte
+    assert "CAST(:room_ids AS uuid[])" in eligible_cte
+    assert "CAST(:scope_labels AS text[])" in eligible_cte
+    assert "CAST(:tags AS text[])" in eligible_cte
+    assert "CAST(:date_from AS timestamptz)" in eligible_cte
+    assert "CAST(:date_to AS timestamptz)" in re.sub(r"\s+", " ", eligible_cte)
+
+    ranked_cte = sql[
+        sql.index("semantic_ranked AS MATERIALIZED"):
+        sql.index("semantic_candidates AS MATERIALIZED")
+    ]
+    assert "e.id AS embedding_id" in ranked_cte
+    assert "JOIN embeddings e ON e.item_id = eligible.id" in ranked_cte
+    assert "eligible.scope_label_partition" in ranked_cte
+    assert "halfvec(1536)" in ranked_cte
+    # The ranking pass must not read or carry chunk text.
+    assert "chunk_text" not in ranked_cte
+
+
+def test_vector_search_per_scope_cap_hydrates_chunk_text_only_for_capped_rows() -> None:
+    db = _FakeDB()
+    service = SearchService(db, _FakeEmbedder(), tenant_id="default")
+
+    asyncio.run(
+        service.vector_search(
+            query="test",
+            scope_labels=["workspace/a", "workspace/b"],
+            per_scope_candidate_cap=5,
+        )
+    )
+
+    sql = db.last_sql
+    assert sql is not None
+    candidates_cte = sql[
+        sql.index("semantic_candidates AS MATERIALIZED"):
+        sql.index("lexical_match_window AS MATERIALIZED")
+    ]
+    assert "JOIN embeddings hydrate" in candidates_cte
+    assert "hydrate.id = capped.embedding_id" in candidates_cte
+    assert "hydrate.chunk_text" in candidates_cte
+    # Scope fairness and exact ranking order are preserved.
+    assert "PARTITION BY scope_label_partition" in candidates_cte
+    assert "ORDER BY distance ASC" in candidates_cte
+    assert "WHERE rn <= :per_scope_candidate_cap" in candidates_cte
+    assert "ORDER BY ranked_by_scope.distance ASC" in candidates_cte
+    assert "LIMIT :semantic_candidate_limit" in candidates_cte
+    # The per-scope cap is applied before chunk text is fetched.
+    assert candidates_cte.index("ROW_NUMBER() OVER") < candidates_cte.index(
+        "WHERE rn <= :per_scope_candidate_cap"
+    )
+    assert candidates_cte.index("WHERE rn <= :per_scope_candidate_cap") < candidates_cte.index(
+        "JOIN embeddings hydrate"
+    )
+    assert db.last_params["per_scope_candidate_cap"] == 5
+
+
+def test_vector_search_per_scope_cap_keeps_profile_filter_on_embeddings() -> None:
+    db = _FakeDB()
+    service = SearchService(db, _FakeLocalEmbedder(), tenant_id="default")
+
+    asyncio.run(
+        service.vector_search(
+            query="test",
+            scope_labels=["workspace/a"],
+            per_scope_candidate_cap=5,
+        )
+    )
+
+    sql = db.last_sql
+    assert sql is not None
+    eligible_cte = sql[
+        sql.index("eligible_scoped_items AS MATERIALIZED"):
+        sql.index("semantic_ranked AS MATERIALIZED")
+    ]
+    ranked_cte = sql[
+        sql.index("semantic_ranked AS MATERIALIZED"):
+        sql.index("semantic_candidates AS MATERIALIZED")
+    ]
+    assert "profile_name" not in eligible_cte
+    assert "JOIN embedding_profile_vectors e ON e.item_id = eligible.id" in ranked_cte
+    assert "e.profile_name = :embedding_profile_name" in ranked_cte
+    assert "e.dimensions = 768" in ranked_cte
+    assert "halfvec(768)" in ranked_cte
+    assert db.last_params["embedding_profile_name"] == "local-http-gte-modernbert-base"
+
+
+def test_vector_search_flat_branch_is_unchanged_by_per_scope_rewrite() -> None:
+    db = _FakeDB()
+    service = SearchService(db, _FakeEmbedder(), tenant_id="default")
+
+    asyncio.run(service.vector_search(query="test", scope_labels=["workspace/a"]))
+
+    sql = db.last_sql
+    assert sql is not None
+    assert "eligible_scoped_items" not in sql
+    assert "semantic_ranked" not in sql
+    assert "JOIN embeddings hydrate" not in sql
+    assert "FROM embeddings e" in sql
+    assert "JOIN items i ON e.item_id = i.id" in sql
+    assert "LIMIT :semantic_candidate_limit" in sql
 
 
 def test_vector_search_bounds_ann_and_lexical_candidates_before_hybrid_rerank() -> None:
@@ -1497,7 +1636,7 @@ def test_vector_search_second_stage_reranker_falls_back_on_timeout(monkeypatch) 
     monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_enabled", True)
     monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_provider", "lexical-overlap")
     monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_timeout_ms", 1)
-    perf_values = iter([0.0, 1.0])
+    perf_values = (float(value) for value in range(100))
     monkeypatch.setattr("app.services.search.time.perf_counter", lambda: next(perf_values))
     first_id = uuid.uuid4()
     second_id = uuid.uuid4()
@@ -3100,3 +3239,259 @@ def test_vector_search_excludes_governance_superseded_items_in_current_mode() ->
     assert successor_id in {result.item_id for result in results}
     assert service.last_ranking_trace["excluded_governance_counts"] == {"superseded": 1}
     assert service.last_ranking_trace["governance_state_counts"].get("current") == 1
+
+
+# --- jev (TypeSafe System One) second-stage reranker -------------------------
+
+
+def _jev_reranker(handler, **config_overrides):
+    """Build a jev reranker whose TypeSafe calls are served by ``handler``."""
+
+    import httpx
+
+    from app.services.search import _JevRuntimeReranker
+    from app.services.typesafe import TypeSafeClient, TypeSafeConfig
+
+    config = TypeSafeConfig(
+        api_key="ts-test-key",
+        base_url="https://api.typesafe.example/v1",
+        **config_overrides,
+    )
+    client = TypeSafeClient(config, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    return _JevRuntimeReranker(config, client=client)
+
+
+def _jev_rows(now, decoy_id, target_id):
+    return [
+        SimpleNamespace(
+            item_id=decoy_id,
+            title="Helm chart release notes",
+            summary=None,
+            source_type="note",
+            source_url=None,
+            tags=[],
+            created_at=now,
+            chunk_text="The chart version was bumped in the release pipeline.",
+            chunk_index=0,
+            score=0.90,
+            item_metadata={},
+        ),
+        SimpleNamespace(
+            item_id=target_id,
+            title="Chart promotion runbook",
+            summary=None,
+            source_type="note",
+            source_url=None,
+            tags=[],
+            created_at=now,
+            chunk_text="Publishing a chart does not deploy it; bump the tag by hand.",
+            chunk_index=0,
+            score=0.62,
+            item_metadata={},
+        ),
+    ]
+
+
+def test_jev_reranker_builds_state_from_title_summary_and_chunk() -> None:
+    from app.services.search import _JevRuntimeReranker
+
+    candidate = _SearchCandidate(
+        item_id=uuid.uuid4(),
+        title="Chart promotion",
+        summary="How promotion works",
+        source_type="note",
+        source_url=None,
+        tags=[],
+        created_at=datetime.now(timezone.utc),
+        effective_date=None,
+        effective_date_source=None,
+        effective_date_quality=None,
+        chunk_text="Publishing does not deploy.",
+        chunk_index=0,
+        score=0.5,
+        item_metadata={},
+    )
+
+    state = _JevRuntimeReranker._candidate_state(candidate)
+
+    assert state == (
+        "Title: Chart promotion\n\n"
+        "Summary: How promotion works\n\n"
+        "Passage: Publishing does not deploy."
+    )
+
+
+def test_jev_reranker_omits_blank_state_sections() -> None:
+    from app.services.search import _JevRuntimeReranker
+
+    candidate = _SearchCandidate(
+        item_id=uuid.uuid4(),
+        title="Chart promotion",
+        summary="   ",
+        source_type="note",
+        source_url=None,
+        tags=[],
+        created_at=datetime.now(timezone.utc),
+        effective_date=None,
+        effective_date_source=None,
+        effective_date_quality=None,
+        chunk_text="",
+        chunk_index=0,
+        score=0.5,
+        item_metadata={},
+    )
+
+    assert _JevRuntimeReranker._candidate_state(candidate) == "Title: Chart promotion"
+
+
+def test_jev_reranker_promotes_the_candidate_with_the_higher_noul(monkeypatch) -> None:
+    import json
+
+    import httpx
+
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_enabled", True)
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_provider", "jev")
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_max_bonus", 0.4)
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_timeout_ms", 5_000)
+
+    seen_instructions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen_instructions.append(body["questions"]["q"]["instructions"])
+        # The runbook passage is the one that actually answers the query.
+        noul = 0.95 if "does not deploy" in body["state"] else 0.10
+        return httpx.Response(
+            200,
+            json={"answers": {"q": {"type": "noul", "noul": noul}}, "usage": {}},
+        )
+
+    monkeypatch.setattr(
+        "app.services.search._runtime_reranker_from_settings",
+        lambda: _jev_reranker(handler),
+    )
+
+    target_id = uuid.uuid4()
+    decoy_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    db = _FakeDB(rows=_jev_rows(now, decoy_id, target_id))
+    service = SearchService(db, _FakeEmbedder(), tenant_id="default")
+
+    results = asyncio.run(service.vector_search(query="does publishing a chart deploy it", limit=2))
+
+    assert [result.item_id for result in results] == [target_id, decoy_id]
+    trace = service.last_ranking_trace["second_stage_reranker"]
+    assert trace["status"] == "applied"
+    assert trace["provider"] == "jev"
+    assert trace["changed_top_k"] is True
+    target_trace = next(
+        row for row in service.last_ranking_trace["results"] if row["item_id"] == str(target_id)
+    )
+    assert target_trace["reranker_reason"] == "jev_noul_answers_query"
+    assert target_trace["reranker_score"] == 0.95
+    # One request per candidate, each carrying the query in the question.
+    assert len(seen_instructions) == 2
+    assert all("does publishing a chart deploy it" in text for text in seen_instructions)
+
+
+def test_jev_reranker_falls_back_to_baseline_when_typesafe_rejects_every_pair(monkeypatch) -> None:
+    import httpx
+
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_enabled", True)
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_provider", "jev")
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_timeout_ms", 5_000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": "invalid api key"})
+
+    monkeypatch.setattr(
+        "app.services.search._runtime_reranker_from_settings",
+        lambda: _jev_reranker(handler),
+    )
+
+    target_id = uuid.uuid4()
+    decoy_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    db = _FakeDB(rows=_jev_rows(now, decoy_id, target_id))
+    service = SearchService(db, _FakeEmbedder(), tenant_id="default")
+
+    results = asyncio.run(service.vector_search(query="does publishing a chart deploy it", limit=2))
+
+    # Baseline ranking survives: the higher raw vector score stays on top.
+    assert [result.item_id for result in results] == [decoy_id, target_id]
+    assert service.last_ranking_trace["second_stage_reranker"]["status"] == "no_decisions"
+
+
+def test_jev_reranker_falls_back_when_typesafe_exceeds_the_budget(monkeypatch) -> None:
+    import httpx
+
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_enabled", True)
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_provider", "jev")
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_timeout_ms", 20)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.5)
+        return httpx.Response(200, json={"answers": {"q": {"type": "noul", "noul": 0.99}}})
+
+    monkeypatch.setattr(
+        "app.services.search._runtime_reranker_from_settings",
+        lambda: _jev_reranker(handler),
+    )
+
+    target_id = uuid.uuid4()
+    decoy_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    db = _FakeDB(rows=_jev_rows(now, decoy_id, target_id))
+    service = SearchService(db, _FakeEmbedder(), tenant_id="default")
+
+    results = asyncio.run(service.vector_search(query="does publishing a chart deploy it", limit=2))
+
+    assert [result.item_id for result in results] == [decoy_id, target_id]
+    trace = service.last_ranking_trace["second_stage_reranker"]
+    assert trace["status"] == "fallback_timeout"
+    # The deadline is enforced, not merely measured after the call returned.
+    assert trace["latency_ms"] < 500
+
+
+def test_jev_provider_requires_external_content_acknowledgement(monkeypatch) -> None:
+    from app.services.search import _runtime_reranker_from_settings
+
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_provider", "jev")
+    monkeypatch.setattr("app.services.search.settings.typesafe_api_key", "ts-test-key")
+    monkeypatch.setattr(
+        "app.services.search.settings.retrieval_second_stage_reranker_allow_external_content",
+        False,
+    )
+
+    with pytest.raises(ValueError, match="allow_external_content"):
+        _runtime_reranker_from_settings()
+
+
+def test_jev_provider_requires_an_api_key(monkeypatch) -> None:
+    from app.services.search import _runtime_reranker_from_settings
+
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_provider", "jev")
+    monkeypatch.setattr("app.services.search.settings.typesafe_api_key", "")
+    monkeypatch.setattr(
+        "app.services.search.settings.retrieval_second_stage_reranker_allow_external_content",
+        True,
+    )
+
+    with pytest.raises(ValueError, match="TYPESAFE_API_KEY"):
+        _runtime_reranker_from_settings()
+
+
+def test_jev_provider_is_selected_when_fully_configured(monkeypatch) -> None:
+    from app.services.search import _JevRuntimeReranker, _runtime_reranker_from_settings
+
+    monkeypatch.setattr("app.services.search.settings.retrieval_second_stage_reranker_provider", "jev")
+    monkeypatch.setattr("app.services.search.settings.typesafe_api_key", "ts-test-key")
+    monkeypatch.setattr(
+        "app.services.search.settings.retrieval_second_stage_reranker_allow_external_content",
+        True,
+    )
+
+    reranker = _runtime_reranker_from_settings()
+
+    assert isinstance(reranker, _JevRuntimeReranker)
+    assert reranker.name == "jev"

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 
-from pydantic import model_validator
+from typing import Literal
+
+from pydantic import Field, field_validator, model_validator
 from urllib.parse import parse_qs, urlparse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.embedding_profile import (
@@ -27,12 +29,109 @@ _PLACEHOLDER_CREDENTIAL_VALUES = frozenset(
         "change_me_redis_password",
         "sk-...",
         "sk-or-...",
+        "sk-refuseless-...",
     }
 )
+
+# Retired vision gateway model aliases. The gateway does not serve these any
+# more, and a stale value must fail loudly instead of being rewritten silently
+# to a different model.
+_DEPRECATED_VISION_GATEWAY_MODELS = frozenset({"qwen3-vl"})
 
 
 def _is_placeholder_credential(value: str) -> bool:
     return value.strip() in _PLACEHOLDER_CREDENTIAL_VALUES
+
+
+# Palace routes every generation request (chat, summarize, tag, entity
+# extraction, relationship classification, and cloud image analysis) through
+# MiniMax. These are the only accepted model identifiers; any other configured
+# or request-time value fails visibly instead of silently generating text on a
+# non-MiniMax provider. Embeddings and transcription are separate OpenAI paths
+# and are deliberately not covered by this policy.
+SUPPORTED_TEXT_MODELS = frozenset(
+    {
+        "minimax/minimax-m3",
+        "minimax/minimax-m2.7",
+        # Text-only canary candidate. It must never be selected for cloud
+        # vision (openrouter_vision_model stays pinned to M3) and it does not
+        # advertise every M3 request capability — see below.
+        "minimax/minimax-m3.1-flash",
+    }
+)
+
+# Text generation providers. "refuseless" is the default and talks to the
+# [OI]-compatible endpoint at LLM_BASE_URL; "openrouter" keeps the historical
+# MiniMax-only OpenRouter route intact. Each provider accepts only its own
+# catalog, so a model id from the other provider fails at boot instead of
+# being sent to an endpoint that does not serve it.
+TEXT_PROVIDERS = frozenset({"openrouter", "refuseless"})
+DEFAULT_TEXT_PROVIDER = "refuseless"
+# Primary model for every text task on the refuseless provider. Named so the
+# OpenRouter compatibility path can recognize "still the refuseless default".
+DEFAULT_REFUSELESS_TEXT_MODEL = "deepseek-v4.1-flash-fast"
+
+# Models served by the refuseless endpoint (verified live with the deployment
+# key against https://api.refuseless.com/v1/models). The abliterated and glm
+# variants are deliberately excluded: generation must stay on the reviewed
+# pair so the frozen classification profile keeps a known behavior.
+REFUSELESS_TEXT_MODELS = frozenset(
+    {
+        "deepseek-v4.1-flash-fast",
+        "minimax-m3.1-flash",
+    }
+)
+
+
+def active_text_models(provider: str) -> frozenset[str]:
+    """Return the text-generation catalog allowed for ``provider``."""
+
+    if provider == "refuseless":
+        return REFUSELESS_TEXT_MODELS
+    return SUPPORTED_TEXT_MODELS
+
+
+# Advertised request capabilities plus the verified reasoning-disable policy.
+# ``structured_outputs`` means the model can be sent a strict ``json_schema``
+# response format; models without it still accept a plain ``json_object``
+# response format and are validated by the same Pydantic schema locally.
+# ``seed`` means the provider accepts a sampling seed. Omitted capabilities are
+# deliberately never sent, so a request is not rejected for an unsupported
+# parameter; the typed validation/JSON retry path remains mandatory either way.
+# ``disable_reasoning`` is separate from advertised reasoning support: Flash
+# accepts reasoning but requires it to remain enabled (parent live canary).
+TEXT_MODEL_CAPABILITIES: dict[str, frozenset[str]] = {
+    "minimax/minimax-m3": frozenset(
+        {"structured_outputs", "response_format", "reasoning", "disable_reasoning", "seed"}
+    ),
+    "minimax/minimax-m2.7": frozenset(
+        {"response_format", "reasoning", "disable_reasoning", "seed"}
+    ),
+    # MiniMax's Flash catalog entry supports response_format and reasoning but
+    # does not advertise structured_outputs or seed. Reasoning is mandatory:
+    # reasoning.enabled=false is rejected with HTTP 400, so omit the override.
+    "minimax/minimax-m3.1-flash": frozenset({"response_format", "reasoning"}),
+    # Refuseless catalog. A live probe of both entries accepted a strict
+    # json_schema response format, a json_object response format, and a
+    # sampling seed. No reasoning override is declared, so none is ever sent.
+    "deepseek-v4.1-flash-fast": frozenset(
+        {"structured_outputs", "response_format", "seed"}
+    ),
+    "minimax-m3.1-flash": frozenset(
+        {"structured_outputs", "response_format", "seed"}
+    ),
+}
+
+# The cloud vision boundary remains M3-only, independent of TEXT capability
+# declarations.
+VISION_MODEL = "minimax/minimax-m3"
+
+
+def text_model_supports(model: str, capability: str) -> bool:
+    """Return whether text requests may use the capability under this policy."""
+
+    return capability in TEXT_MODEL_CAPABILITIES.get(model, frozenset())
+
 
 
 class Settings(BaseSettings):
@@ -45,6 +144,21 @@ class Settings(BaseSettings):
     database_pool_recycle_seconds: int = 1800
     database_statement_timeout_ms: int = 30_000
     database_idle_transaction_timeout_ms: int = 60_000
+    # app.enforce_tenant_rls runs as the post-upgrade Helm hook and must take
+    # ACCESS EXCLUSIVE on every tenant table. That lock conflicts with any
+    # concurrent reader: the 2 GiB embeddings table (HNSW index) is scanned by
+    # live semantic search whose AccessShareLock transactions routinely outlast a
+    # fixed 5s wait, which failed the hook with LockNotAvailableError and left
+    # the release Stalled (RetriesExceeded). Each table now waits under this
+    # bounded, configurable lock_timeout and retries a bounded number of times,
+    # so contention surfaces as a loud terminal failure instead of a
+    # fixed-duration coin flip.
+    database_rls_lock_timeout_ms: int = 10_000
+    database_rls_lock_attempts: int = 5
+    # Budget for enforcement, including SQL waits and retry backoff. Leave
+    # headroom within the portable chart's 300-second Job deadline for init
+    # containers and cleanup. Custom values must fit the deployment's deadline.
+    database_rls_total_budget_seconds: int = 120
 
     # Redis — standard connection
     redis_url: str = "redis://localhost:6379"
@@ -112,16 +226,59 @@ class Settings(BaseSettings):
     # failures exhausted), retry the chunk on OpenAI instead of failing the job.
     # Disable to guarantee audio never leaves the configured provider.
     transcription_fallback_to_openai: bool = True
-    # OpenRouter (LLM)
-    openrouter_api_key: str
-    openrouter_default_model: str = "minimax/minimax-m2.7"
-    openrouter_fallback_models: str = "nvidia/nemotron-3-super-120b-a12b"
+    # Text generation provider. "refuseless" (default) sends every text task to
+    # the [OI]-compatible endpoint at LLM_BASE_URL with LLM_API_KEY. "openrouter"
+    # keeps the historical OpenRouter route below, settings and all, for a
+    # deployment that must stay where it is. The selector only chooses which
+    # credentials and model catalog are used; it never merges the two.
+    llm_provider: Literal["openrouter", "refuseless"] = DEFAULT_TEXT_PROVIDER
+    llm_base_url: str = "https://api.refuseless.com/v1"
+    llm_api_key: str = Field(default="", repr=False)
+    llm_default_model: str = DEFAULT_REFUSELESS_TEXT_MODEL
+    llm_fallback_models: str = "minimax-m3.1-flash"
+    # OpenRouter (MiniMax-only generation). Only read when LLM_PROVIDER picks
+    # it; a refuseless-only deployment does not need this key. M3 is the
+    # calibrated primary for every text task; M2.7 is the bounded generic
+    # fallback. Any other value is rejected at boot by
+    # validate_minimax_generation_policy.
+    openrouter_api_key: str = ""
+    openrouter_default_model: str = "minimax/minimax-m3"
+    openrouter_fallback_models: str = "minimax/minimax-m2.7"
     openrouter_vision_model: str = "minimax/minimax-m3"
-    openrouter_vision_fallback_models: str = "openai/gpt-4o-mini,openai/gpt-4.1-mini"
+    openrouter_vision_fallback_models: str = ""
+    # Trusted operator settings only; never populated from an API request.
+    # The default route is the dedicated [OI]-compatible vision endpoint. It
+    # uses VISION_API_KEY, which falls back to LLM_API_KEY when unset, so one
+    # deployed secret covers both text and vision. No gateway or OpenRouter
+    # credential is ever inherited by this route.
+    vision_provider: Literal["openrouter", "gateway", "custom"] = "custom"
+    vision_base_url: str = "https://api.refuseless.com/v1"
+    vision_model: str = "deepseek-v4.1-flash-fast"
+    vision_api_key: str = Field(default="", repr=False)
+    vision_timeout_seconds: float = Field(default=60.0, gt=0, le=300, allow_inf_nan=False)
+
+    # Vision route. "custom" (default) uses only vision_base_url/vision_model/
+    # vision_api_key. "openrouter" keeps the historical OpenRouter vision chain.
+    # "gateway" sends image analysis to the self-hosted [OI]-compatible gateway
+    # (LLM_GATEWAY_URL / LLM_GATEWAY_TOKEN) with a dedicated model. Neither the
+    # gateway nor the custom route carries a cross-provider fallback, and
+    # neither lets a missing credential fall through to a paid provider.
+
+    vision_gateway_model: str = "qwen-vl"
+    vision_gateway_timeout_seconds: float = 60.0
+    vision_max_image_bytes: int = 20 * 1024 * 1024
     client_llm_allowed_models: str = ""
     tenant_llm_max_concurrent_requests: int = 2
     tenant_llm_daily_token_limit: int = 0
-    relationship_classification_model: str = "openai/gpt-4.1"
+    # Relationship classification is a single fail-closed call: the calibrated
+    # contract never borrows a generic model fallback. The model follows the
+    # text provider: the refuseless default is deepseek-v4.1-flash-fast, and the
+    # OpenRouter default stays minimax/minimax-m3. The frozen profile is bound
+    # to the OpenRouter M3 canary; the refuseless default needs re-calibration
+    # before its labels are compared with stored M3 results. Temperature and
+    # seed stay unchanged so re-calibration starts from the same sampling
+    # identity.
+    relationship_classification_model: str = DEFAULT_REFUSELESS_TEXT_MODEL
     relationship_classification_temperature: float = 0.0
     relationship_classification_seed: int = 1083
     relationship_extraction_min_confidence: float = 0.7
@@ -181,6 +338,7 @@ class Settings(BaseSettings):
     retrieval_capture_allow_raw_queries: bool = False
     retrieval_capture_max_query_chars: int = 500
     retrieval_source_ranking_enabled: bool = True
+    retrieval_selective_room_search_enabled: bool = True
     retrieval_relationship_expansion_enabled: bool = False
     retrieval_relationship_min_confidence: float = 0.7
     retrieval_relationship_fanout_limit: int = 3
@@ -198,6 +356,12 @@ class Settings(BaseSettings):
     retrieval_second_stage_reranker_candidate_limit: int = 20
     retrieval_second_stage_reranker_timeout_ms: int = 150
     retrieval_second_stage_reranker_max_bonus: float = 0.08
+    # Separate, explicit acknowledgement that a reranker provider may send
+    # candidate text off-box. The "lexical-overlap" provider is local and
+    # ignores this; "jev" posts chunk text to TypeSafe. Enabling a reranker
+    # must not quietly become egress of tenant memory content, so the two
+    # decisions stay two switches.
+    retrieval_second_stage_reranker_allow_external_content: bool = False
     palaceoftruth_delegated_agent_memory_read_policies: str = ""
 
     # Feed polling
@@ -230,6 +394,20 @@ class Settings(BaseSettings):
     firecrawl_api_key: str = ""
     firecrawl_timeout_seconds: float = 60.0
     firecrawl_only_main_content: bool = True
+
+    # TypeSafe System One (Jev). Typed, non-generative decisions used by the
+    # second-stage retrieval reranker. Inert until an API key is present and a
+    # caller opts in; see RETRIEVAL_SECOND_STAGE_RERANKER_PROVIDER=jev.
+    typesafe_base_url: str = "https://api.typesafe.ai/v1"
+    typesafe_api_key: str = ""
+    typesafe_model: str = "jev-latest"
+    typesafe_timeout_seconds: float = 2.0
+    # Published limits are 1,200 requests/minute account-wide. One rerank
+    # issues one request per candidate, so this gate is what keeps a burst of
+    # searches from spending the whole minute's budget at once. Measured
+    # against the live API at 20 candidates: 8 -> ~640ms median, 12 -> ~522ms,
+    # 20 -> ~373ms. 12 trades a little latency for rate-limit headroom.
+    typesafe_max_concurrency: int = 12
 
     # Palace sync
     palace_sync_allowed_roots: str = ""
@@ -289,6 +467,20 @@ class Settings(BaseSettings):
         if transcription_provider not in {"openai", "assemblyai", "local_whisperx"}:
             raise ValueError("TRANSCRIPTION_PROVIDER must be one of: openai, assemblyai, local_whisperx")
         self.transcription_provider = transcription_provider
+        if self.vision_provider == "gateway":
+            gateway_model = self.vision_gateway_model.strip()
+            if not gateway_model:
+                raise ValueError("VISION_GATEWAY_MODEL must not be empty")
+            if gateway_model.lower() in _DEPRECATED_VISION_GATEWAY_MODELS:
+                raise ValueError(
+                    f"VISION_GATEWAY_MODEL {gateway_model!r} is deprecated and no longer served; "
+                    "use 'qwen-vl'"
+                )
+            self.vision_gateway_model = gateway_model
+        if self.vision_gateway_timeout_seconds <= 0:
+            raise ValueError("VISION_GATEWAY_TIMEOUT_SECONDS must be greater than 0")
+        if self.vision_max_image_bytes <= 0:
+            raise ValueError("VISION_MAX_IMAGE_BYTES must be greater than 0")
         if self.llm_gateway_url:
             parsed = urlparse(self.llm_gateway_url)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -322,6 +514,28 @@ class Settings(BaseSettings):
             if webpage_scraper_provider == "firecrawl-cloud" and not self.firecrawl_api_key.strip():
                 raise ValueError("FIRECRAWL_API_KEY is required when WEBPAGE_SCRAPER_PROVIDER=firecrawl-cloud")
 
+        # Fail at boot rather than degrade silently at query time: a reranker
+        # that is enabled but unusable would fall back on every single search
+        # while still reporting itself as configured.
+        reranker_provider = self.retrieval_second_stage_reranker_provider.strip().lower()
+        if self.retrieval_second_stage_reranker_enabled and reranker_provider == "jev":
+            if not self.typesafe_api_key.strip():
+                raise ValueError(
+                    "TYPESAFE_API_KEY is required when RETRIEVAL_SECOND_STAGE_RERANKER_PROVIDER=jev"
+                )
+            if not self.retrieval_second_stage_reranker_allow_external_content:
+                raise ValueError(
+                    "RETRIEVAL_SECOND_STAGE_RERANKER_ALLOW_EXTERNAL_CONTENT must be true to use "
+                    "the jev reranker: it sends retrieved chunk text to the TypeSafe API"
+                )
+            parsed = urlparse(self.typesafe_base_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise ValueError("TYPESAFE_BASE_URL must be an http(s) URL")
+            if self.typesafe_timeout_seconds <= 0:
+                raise ValueError("TYPESAFE_TIMEOUT_SECONDS must be greater than 0")
+            if self.typesafe_max_concurrency < 1:
+                raise ValueError("TYPESAFE_MAX_CONCURRENCY must be at least 1")
+
         # B-03 / M-05: refuse to boot on a known-placeholder credential rather
         # than silently seeding it as a live secret. Checked after every other
         # field is resolved so a placeholder is reported the same way any
@@ -332,7 +546,7 @@ class Settings(BaseSettings):
             )
         if _is_placeholder_credential(self.openai_api_key):
             raise ValueError("OPENAI_API_KEY is still the .env.example placeholder value")
-        if _is_placeholder_credential(self.openrouter_api_key):
+        if self.llm_provider == "openrouter" and _is_placeholder_credential(self.openrouter_api_key):
             raise ValueError("OPENROUTER_API_KEY is still the .env.example placeholder value")
         if _is_placeholder_credential(self.credential_pepper):
             raise ValueError("CREDENTIAL_PEPPER is still a known placeholder value")
@@ -356,6 +570,12 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_STATEMENT_TIMEOUT_MS must be at least 1")
         if self.database_idle_transaction_timeout_ms < 1:
             raise ValueError("DATABASE_IDLE_TRANSACTION_TIMEOUT_MS must be at least 1")
+        if self.database_rls_lock_timeout_ms < 1:
+            raise ValueError("DATABASE_RLS_LOCK_TIMEOUT_MS must be at least 1")
+        if self.database_rls_lock_attempts < 1:
+            raise ValueError("DATABASE_RLS_LOCK_ATTEMPTS must be at least 1")
+        if self.database_rls_total_budget_seconds < 1:
+            raise ValueError("DATABASE_RLS_TOTAL_BUDGET_SECONDS must be at least 1")
         if self.doc_extraction_per_tenant_concurrency < 1:
             raise ValueError("DOC_EXTRACTION_PER_TENANT_CONCURRENCY must be at least 1")
         if self.tenant_llm_max_concurrent_requests < 1:
@@ -394,6 +614,141 @@ class Settings(BaseSettings):
         # dev and the test suite never do, so this gate only applies to real
         # clusters and never breaks `docker compose up` or `pytest`.
         return self
+
+    @field_validator("vision_provider", mode="before")
+    @classmethod
+    def normalize_vision_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"openrouter", "gateway", "custom"}:
+            raise ValueError("VISION_PROVIDER must be one of: openrouter, gateway, custom")
+        return normalized
+
+    @field_validator("llm_provider", mode="before")
+    @classmethod
+    def normalize_llm_provider(cls, value: str) -> str:
+        """Reject an unknown text provider at boot, with the accepted values."""
+
+        normalized = str(value).strip().lower()
+        if normalized not in TEXT_PROVIDERS:
+            raise ValueError(
+                "LLM_PROVIDER must be one of: " + ", ".join(sorted(TEXT_PROVIDERS))
+            )
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_minimax_generation_policy(self) -> "Settings":
+        """Refuse to boot with a generation model the active provider cannot serve.
+
+        A single generation policy keeps chat, summarization, tagging,
+        relationship classification, and cloud image analysis on the reviewed
+        catalog for the selected text provider. The alternative — silently
+        routing one of these paths to a model the configured endpoint does not
+        serve— is exactly the hidden behavior this gate prevents. The dormant
+        OpenRouter settings stay validated against the MiniMax-only catalog so
+        selecting "openrouter" can never point at an unreviewed model.
+        """
+        # One deployed secret serves text and vision: VISION_API_KEY falls back
+        # to LLM_API_KEY when a deployment sets only the provider key.
+        if not self.vision_api_key.strip():
+            self.vision_api_key = self.llm_api_key
+
+        if self.llm_provider == "openrouter" and (
+            self.relationship_classification_model == DEFAULT_REFUSELESS_TEXT_MODEL
+        ):
+            # Backward-compatible default handling: an OpenRouter deployment
+            # that never set the classifier keeps the calibrated M3 model
+            # instead of inheriting the refuseless default it cannot serve.
+            self.relationship_classification_model = "minimax/minimax-m3"
+
+        active_models = active_text_models(self.llm_provider)
+        configured_models = (
+            ("LLM_DEFAULT_MODEL", self.llm_default_model, REFUSELESS_TEXT_MODELS),
+            ("LLM_FALLBACK_MODELS", self.llm_fallback_models, REFUSELESS_TEXT_MODELS),
+            ("OPENROUTER_DEFAULT_MODEL", self.openrouter_default_model, SUPPORTED_TEXT_MODELS),
+            ("OPENROUTER_FALLBACK_MODELS", self.openrouter_fallback_models, SUPPORTED_TEXT_MODELS),
+            (
+                "RELATIONSHIP_CLASSIFICATION_MODEL",
+                self.relationship_classification_model,
+                active_models,
+            ),
+            ("CLIENT_LLM_ALLOWED_MODELS", self.client_llm_allowed_models, active_models),
+        )
+        for field_name, raw_value, catalog in configured_models:
+            for model in (entry.strip() for entry in raw_value.split(",")):
+                if not model:
+                    continue
+                if model not in catalog:
+                    raise ValueError(
+                        f"{field_name} must be a supported model for "
+                        f"LLM_PROVIDER={self.llm_provider} {sorted(catalog)}; got {model!r}"
+                    )
+        for field_name, value, catalog in (
+            ("LLM_DEFAULT_MODEL", self.llm_default_model, REFUSELESS_TEXT_MODELS),
+            ("OPENROUTER_DEFAULT_MODEL", self.openrouter_default_model, SUPPORTED_TEXT_MODELS),
+            (
+                "RELATIONSHIP_CLASSIFICATION_MODEL",
+                self.relationship_classification_model,
+                active_models,
+            ),
+        ):
+            if value not in catalog:
+                raise ValueError(f"{field_name} must be one supported model {sorted(catalog)}")
+        if self.openrouter_vision_model != VISION_MODEL:
+            raise ValueError("OPENROUTER_VISION_MODEL must be minimax/minimax-m3")
+        if self.openrouter_vision_fallback_models.strip():
+            raise ValueError("OPENROUTER_VISION_FALLBACK_MODELS must be empty; M2.7 is text only")
+        if self.llm_base_url:
+            try:
+                parsed = urlparse(self.llm_base_url)
+                llm_url_valid = (
+                    parsed.scheme in {"http", "https"} and parsed.hostname
+                    and parsed.username is None and parsed.password is None
+                    and "?" not in self.llm_base_url and "#" not in self.llm_base_url
+                    and not any(char.isspace() for char in self.llm_base_url)
+                    and "\\" not in self.llm_base_url
+                )
+            except ValueError:
+                llm_url_valid = False
+            if not llm_url_valid:
+                raise ValueError("LLM_BASE_URL must be an HTTP(S) base URL without userinfo/query/fragment")
+        elif self.llm_provider == "refuseless":
+            raise ValueError("LLM_BASE_URL is required when LLM_PROVIDER=refuseless")
+        if self.vision_base_url:
+            try:
+                parsed = urlparse(self.vision_base_url)
+                port = parsed.port
+                valid = (
+                    parsed.scheme in {"http", "https"} and parsed.hostname
+                    and parsed.username is None and parsed.password is None
+                    and "?" not in self.vision_base_url and "#" not in self.vision_base_url
+                    and not any(char.isspace() for char in self.vision_base_url)
+                    and "\\" not in self.vision_base_url
+                )
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("VISION_BASE_URL must be an HTTP(S) base URL without userinfo/query/fragment")
+        if self.vision_provider == "custom" and (
+            not self.vision_base_url or not self.vision_model.strip() or len(self.vision_model) > 200
+        ):
+            raise ValueError("custom vision requires VISION_BASE_URL and VISION_MODEL (1-200 characters)")
+        return self
+
+    def require_llm_credentials(self) -> None:
+        """Fail closed when the text provider has no usable key.
+
+        Called by the processes that call the model (API startup and the
+        worker), not at import time. A migration job imports this module to
+        reach the database and never calls the provider, so a credential it
+        does not use must not stop it: Helm runs pre-upgrade hooks before it
+        applies the ExternalSecret that carries the key, and an import-time
+        check therefore failed the migration hook of an otherwise valid
+        release.
+        """
+        if self.llm_provider == "refuseless" and not self.llm_api_key.strip():
+            raise ValueError("LLM_API_KEY is required when LLM_PROVIDER=refuseless")
+        if self.llm_provider == "refuseless" and _is_placeholder_credential(self.llm_api_key):
+            raise ValueError("LLM_API_KEY is still the .env.example placeholder value")
 
 
 settings = Settings()

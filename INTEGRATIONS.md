@@ -1,5 +1,81 @@
 # Integrations Guide
 
+## SAR-1484 operator handoff — no deployment performed
+
+Before a separately authorized rollout, update CURRENT live generation
+overrides (including environment/extraEnv/secret env overrides, which can
+supersede ConfigMap values) on the backend and every worker:
+
+| Setting | Required value |
+| --- | --- |
+| OPENROUTER_DEFAULT_MODEL / config.openrouterDefaultModel | minimax/minimax-m3 |
+| OPENROUTER_FALLBACK_MODELS / config.openrouterFallbackModels | minimax/minimax-m2.7 (remove Nemotron) |
+| RELATIONSHIP_CLASSIFICATION_MODEL / config.relationshipClassificationModel | minimax/minimax-m3 (remove GPT) |
+| OPENROUTER_VISION_MODEL / config.openrouterVisionModel | minimax/minimax-m3 |
+| OPENROUTER_VISION_FALLBACK_MODELS / config.openrouterVisionFallbackModels | empty (remove all GPT; do not add text-only M2.7) |
+| CLIENT_LLM_ALLOWED_MODELS / config.clientLlmAllowedModels | empty or only exact MiniMax M3/M2.7 IDs |
+
+Stale Nemotron/GPT policies fail startup validation, including stale cloud
+vision settings when custom mode is selected; they are not silently ignored.
+Relationship classification uses M3 only by default, retaining bounded
+same-model transport retries and one legacy parser retry, never generic model
+fallbacks. Generic text uses M3 then M2.7 and fails closed. Keep the current
+embedding/index profile and live local WhisperX transcription primary intact.
+Do not change transcription provider/gateway/token or embedding dimensions
+as part of this generation rollout. No migration or chart/release version
+bump is included.
+M3/M2.7 generation sends `reasoning.enabled=false` on schema requests,
+legacy JSON retries, and streaming requests; custom vision transport does not
+receive this OpenRouter-specific control. Existing JSON compatibility is retained.
+
+The text-only opt-in candidate `minimax/minimax-m3.1-flash` is also accepted in
+explicit text settings/allowlists, but defaults above remain unchanged. Flash
+requires reasoning and rejects `reasoning.enabled=false` with HTTP 400; every
+completion, streaming and retry path omits its reasoning override. Its catalog
+does not advertise seed or structured_outputs: omit seed and use `json_object`.
+M2.7 likewise advertises response_format, not structured_outputs, so it uses
+`json_object`; M3 retains strict `json_schema`. Both paths enforce the same
+typed validation and legacy JSON retry. Cloud vision stays M3-only.
+Parent-reported synthetic Flash calls succeeded with both `json_object` and
+strict `json_schema`, no reasoning override, and max_tokens=1024. That is not
+catalog-advertised strict-schema support or classification-quality evidence;
+this candidate keeps catalog-conservative routing and existing token budgets.
+
+The existing `config.visionProvider=gateway` route remains supported and is
+independent of both OpenRouter and optional custom vision. Keep the deployed
+`LLM_GATEWAY_URL` / `LLM_GATEWAY_TOKEN` and `visionGatewayModel=qwen-vl`
+unchanged. It uses `json_object` with a prompt field contract and strict local
+validation, never a paid fallback; its lazy client is closed on shutdown.
+Selecting custom vision is opt-in, not a replacement for the deployed gateway.
+
+Optional custom vision uses `config.visionProvider=custom`,
+`config.visionBaseUrl`, `config.visionModel`, and
+`config.visionTimeoutSeconds` (default 60, finite >0 and <=300). The URL is
+the API base; `/chat/completions` is appended without dropping `/v1` or any
+custom prefix. Private/Lux HTTP hosts are allowed only because configuration
+is trusted operator input. No real Lux URL/model/key is invented here.
+URLs must not contain userinfo/query/fragment. Redirects are disabled.
+No user API can override the endpoint. Arbitrary local model IDs are allowed.
+Custom vision has no cloud fallback and never inherits cloud credentials;
+an optional VISION_API_KEY supplies bearer auth, otherwise Authorization is
+omitted. Explicit unsupported-schema 400/422 permits one retry to that same
+endpoint without response_format; output still must validate locally.
+
+Provide VISION_API_KEY through the app existingSecret or
+additionalEnvFromSecrets; alternatively set
+`externalSecrets.visionApiKeyProperty` to an existing appSecretItemId property.
+Leave that property blank when not configured: it is conditional and does not
+require an optional remote secret field. Never put the credential in the
+ConfigMap. Non-secret settings are shared by the chart app/worker envFrom
+and propagated to Compose backend, worker, and palace-worker. Configure
+narrow `networkPolicy.additionalEgress` rules separately if the chosen private
+endpoint needs access; this change grants no new private egress.
+
+This is code/PR preparation only: no push, merge, deployment, real provider
+call, live override inspection or secret read was performed. Offline HTTP
+tests establish request isolation and parsing, not live Lux compatibility or
+actual M3 quality. A later authorized evaluation/rollout must establish those.
+
 This document describes how to integrate the Palace of Truth Helm chart into external systems, how to configure required external dependencies, and how to wire in optional services.
 
 For the current project snapshot, use [PROJECT_STATUS.md](./PROJECT_STATUS.md). This file documents portable integration patterns. Operator-specific deployment values, ArgoCD applications, secret-manager IDs, DNS targets, and private runbooks belong in a separate private deployment repository.
@@ -686,6 +762,66 @@ config:
 
 Any [OpenRouter-compatible model](https://openrouter.ai/models) can be used.
 
+### TypeSafe / Jev (Optional Second-Stage Retrieval Reranker)
+
+[Jev](https://docs.typesafe.ai/models) is a TypeSafe "System One" model. It does
+not generate text: it takes a `state` plus typed questions and returns typed
+answers in one pass. Palace uses one primitive, `noul` — the model's 0–1
+probability that a claim about the state is true.
+
+The `jev` reranker scores every shortlisted candidate against the query with one
+TypeSafe request per candidate, then reorders the shortlist by that probability.
+It is off by default and never required.
+
+**This provider sends retrieved content off-box.** Each request carries one
+candidate's title, summary, and chunk text to `api.typesafe.ai`. That is why it
+needs a second, explicit acknowledgement beyond enabling the reranker:
+
+```yaml
+config:
+  retrievalSecondStageRerankerEnabled: "true"
+  retrievalSecondStageRerankerProvider: "jev"
+  retrievalSecondStageRerankerAllowExternalContent: "true"
+  # One HTTPS request per candidate. Measured against the live API at 20
+  # candidates: ~522ms median, ~679ms worst case. The in-process default of
+  # 150ms would fall back on every search.
+  retrievalSecondStageRerankerTimeoutMs: "1200"
+  retrievalSecondStageRerankerCandidateLimit: "20"
+  typesafeMaxConcurrency: "12"
+
+externalSecrets:
+  # The Bitwarden field holding the key. Read from appSecretItemId unless
+  # typesafeSecretItemId names a different item.
+  typesafeApiKeyProperty: "typesafe-api-key"
+  typesafeSecretItemId: ""
+```
+
+Leave `typesafeApiKeyProperty` blank until the field exists on the resolved
+item. External Secrets fails the whole ExternalSecret when a property is not
+found, so a name that does not resolve takes `OPENAI_API_KEY`, `API_KEY`, and
+the admin secret down with it.
+
+The backend refuses to start if the provider is `jev` without both
+`TYPESAFE_API_KEY` and the acknowledgement, rather than degrading to a silent
+per-query fallback.
+
+Cost is negligible: input is $0.042 per million tokens and output is free, so a
+20-candidate rerank costs roughly $0.0003. The binding limit is the account rate
+ceiling of 1,200 requests/minute — at 20 candidates per search that is about 60
+searches/minute before TypeSafe starts returning 429.
+
+Every failure mode degrades to baseline ranking rather than failing the search:
+transport errors, non-200 responses, malformed answers, and exceeding the
+timeout all leave the existing ranking untouched. The outcome is recorded in the
+`second_stage_reranker` block of the ranking trace (`status`, `latency_ms`,
+`changed_top_k`), which is the right place to tune the timeout from.
+
+Jev is deliberately **not** used for date, ordering, counting, or summarization
+work anywhere in Palace: the published
+[jaggedness notes](https://docs.typesafe.ai/model-jaggedness/jev-1.13) record
+that it reads dates as text rather than ordered values and does not count
+reliably.
+
 ---
 
 ## API Authentication
@@ -733,6 +869,13 @@ The search service projects the eight governance columns through to `_SearchCand
 
 - `governance_expired_high_risk = -0.35` is applied to items whose deadline has passed and whose `risk_class` is `high` or `critical`. Lower-risk expired items stay visible without a penalty so the warning reaches the wire.
 - Items in `governance_currentness_state = superseded` are excluded from `current`-mode search results. The count is recorded as `excluded_governance_counts["superseded"]` on the ranking trace, alongside `governance_state_counts` for the four-state distribution.
+
+After these adjustments an optional second-stage reranker may reorder the
+shortlist. Providers are `lexical-overlap` (in-process token overlap) and `jev`
+(TypeSafe System One; see [TypeSafe / Jev](#typesafe--jev-optional-second-stage-retrieval-reranker)).
+Both are bounded by `retrievalSecondStageRerankerTimeoutMs` and contribute at
+most `retrievalSecondStageRerankerMaxBonus` to a candidate's score, so a
+reranker can reorder near-ties but cannot override a decisive baseline gap.
 
 ---
 

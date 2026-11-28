@@ -1,4 +1,5 @@
 """Vector + hybrid search service using pgvector halfvec and PostgreSQL full-text."""
+import asyncio
 import logging
 import re
 import time
@@ -22,9 +23,17 @@ from app.schemas.search import (
 from app.services.artifact_citations import build_artifact_citation
 from app.services.embedder import EmbeddingRequestError, EmbeddingService
 from app.services.memory_entries import source_project_from_memory_metadata
+from app.services.item_dates import source_date_evidence
 from app.services.retrieval_provenance import build_retrieval_provenance, classify_retrieval_trust
 from app.services.retrieval_hints import report_retrieval_hint_candidates, score_retrieval_hints_for_items
 from app.services.retrieval_lenses import resolve_retrieval_lens
+from app.services.typesafe import (
+    NoulRequest,
+    TypeSafeClient,
+    TypeSafeConfig,
+    get_shared_typesafe_client,
+    typesafe_config_from_settings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +42,9 @@ _TEXT_WEIGHT = 0.3
 _MIN_CANDIDATE_LIMIT = 20
 _MAX_CANDIDATE_LIMIT = 50
 _MAX_EXPLICIT_CANDIDATE_LIMIT = 200
+_SELECTIVE_ROOM_MAX_ROOMS = 8
+_SELECTIVE_ROOM_MAX_ITEMS = 512
+_SELECTIVE_ROOM_MAX_CHUNKS = 4096
 _SELF_MEMORY_NOTE_PENALTY = 0.05
 _NEGATIVE_SELF_MEMORY_NOTE_PENALTY = 0.18
 _EXACT_TITLE_MATCH_BONUS = 0.12
@@ -64,6 +76,12 @@ _NIST_SOURCE_ROLE_DECOY_PENALTY = 0.14
 _LOW_SIGNAL_SOURCE_PENALTY = 0.08
 _LOW_SIGNAL_TAG_PENALTY = 0.05
 _CURATED_SOURCE_BONUS = {
+    # Authored canon outranks every curated capture type. A canon page is
+    # human-ratified text about this tenant, so when it ties a raw capture on
+    # semantic score the page must win. It sits above the highest existing
+    # curated bonus (0.06) with room to spare, and the body still reaches the
+    # caller only as a snippet.
+    "canon": 0.12,
     "media": 0.06,
     "feed_article": 0.05,
     "pdf": 0.05,
@@ -122,6 +140,7 @@ _DERIVED_ARTIFACT_TAG_KEYS = {
     "conversation-fact": "conversation_fact",
 }
 _ARTIFACT_PROVENANCE_LABELS = {
+    "canon": "Authored canon",
     "canonical_memory": "Canonical memory",
     "legacy_memory_artifact": "Legacy memory artifact",
     "memory_dream": "Memory Dream",
@@ -392,6 +411,37 @@ def _embedding_search_plan(profile: EmbeddingProfile) -> _EmbeddingSearchPlan:
     )
 
 
+def _selective_room_guard_ctes(plan: _EmbeddingSearchPlan) -> str:
+    """One-snapshot, bounded eligibility probe; never use a truncated set as results."""
+    return f"""
+            eligible_room_items AS MATERIALIZED (
+                SELECT DISTINCT member.item_id
+                FROM unnest(CAST(:room_ids AS uuid[])) requested(room_id)
+                JOIN LATERAL (
+                    SELECT DISTINCT rm.item_id FROM room_memberships rm
+                    WHERE rm.tenant_id = :tenant_id AND rm.room_id = requested.room_id
+                    ORDER BY rm.item_id
+                    LIMIT :item_probe_limit
+                ) member ON true
+                LIMIT :item_probe_limit
+            ), selective_chunk_window AS MATERIALIZED (
+                SELECT e.item_id FROM eligible_room_items member
+                JOIN LATERAL (
+                    SELECT e.item_id FROM {plan.table_name} e
+                    WHERE e.tenant_id = :tenant_id AND e.item_id = member.item_id
+                    {plan.profile_filter}
+                    LIMIT :chunk_probe_limit
+                ) e ON true
+                WHERE (SELECT count(*) FROM eligible_room_items) < :item_probe_limit
+                LIMIT :chunk_probe_limit
+            ),
+            selective_guard AS MATERIALIZED (
+                SELECT (SELECT count(*) FROM eligible_room_items) < :item_probe_limit
+                    AND (SELECT count(*) FROM selective_chunk_window) < :chunk_probe_limit AS use_selective
+            )
+    """
+
+
 @dataclass(frozen=True)
 class QueryIntent:
     name: str
@@ -517,14 +567,14 @@ class _RuntimeRerankDecision:
 class _RuntimeReranker(Protocol):
     name: str
 
-    def rerank(self, *, query: str, candidates: list[_SearchCandidate]) -> list[_RuntimeRerankDecision]:
+    async def rerank(self, *, query: str, candidates: list[_SearchCandidate]) -> list[_RuntimeRerankDecision]:
         ...
 
 
 class _LexicalOverlapRuntimeReranker:
     name = "lexical-overlap"
 
-    def rerank(self, *, query: str, candidates: list[_SearchCandidate]) -> list[_RuntimeRerankDecision]:
+    async def rerank(self, *, query: str, candidates: list[_SearchCandidate]) -> list[_RuntimeRerankDecision]:
         query_tokens = _token_set(query)
         if not query_tokens:
             return []
@@ -547,12 +597,100 @@ class _LexicalOverlapRuntimeReranker:
         return decisions
 
 
+# The query is echoed into every per-candidate question. Jev reads
+# instructions literally and loses accuracy when the decision is buried in
+# unrelated text, so an overlong query is trimmed rather than sent whole.
+_JEV_MAX_QUERY_CHARS = 500
+
+
+class _JevRuntimeReranker:
+    """Scores each candidate against the query with one TypeSafe noul call.
+
+    This mirrors TypeSafe's own re-ranking recipe: the candidate is the
+    ``state``, the query rides in the question, and the returned probability
+    is the rank key. One request per candidate is deliberate -- packing every
+    candidate into a single state triggers the documented "large state with
+    irrelevant detail" failure mode, because all but one candidate is noise
+    for any given judgement.
+    """
+
+    name = "jev"
+
+    def __init__(self, config: TypeSafeConfig, *, client: TypeSafeClient | None = None) -> None:
+        self._config = config
+        self._client = client
+
+    @staticmethod
+    def _candidate_state(candidate: _SearchCandidate) -> str:
+        # Title and summary carry signal the raw chunk often lacks, and the
+        # chunk carries the detail the title lacks. Blank parts are dropped so
+        # the state never contains empty labelled sections.
+        parts = [
+            ("Title", (candidate.title or "").strip()),
+            ("Summary", (candidate.summary or "").strip()),
+            ("Passage", (candidate.chunk_text or "").strip()),
+        ]
+        return "\n\n".join(f"{label}: {value}" for label, value in parts if value)
+
+    async def rerank(self, *, query: str, candidates: list[_SearchCandidate]) -> list[_RuntimeRerankDecision]:
+        cleaned_query = " ".join(query.split())[:_JEV_MAX_QUERY_CHARS]
+        if not cleaned_query or not candidates:
+            return []
+
+        instructions = (
+            "The passage contains information that directly answers this search query: "
+            f"{cleaned_query}"
+        )
+        requests = []
+        for candidate in candidates:
+            state = self._candidate_state(candidate)
+            if not state:
+                continue
+            requests.append(
+                NoulRequest(
+                    key=candidate.item_id,
+                    state=state,
+                    instructions=instructions,
+                    true_meaning="The passage states information that answers the query.",
+                    false_meaning=(
+                        "The passage is only on a similar topic, or mentions the subject "
+                        "without answering the query."
+                    ),
+                )
+            )
+        if not requests:
+            return []
+
+        client = self._client or await get_shared_typesafe_client(self._config)
+        results = await client.score_noul_batch(requests)
+        return [
+            _RuntimeRerankDecision(
+                item_id=result.key,
+                score=round(result.noul, 6),
+                reason="jev_noul_answers_query",
+            )
+            for result in results
+        ]
+
+
 def _runtime_reranker_from_settings() -> _RuntimeReranker | None:
     provider = settings.retrieval_second_stage_reranker_provider.strip().lower()
     if not provider:
         return None
     if provider == "lexical-overlap":
         return _LexicalOverlapRuntimeReranker()
+    if provider == "jev":
+        # Config validation already rejects a boot with jev enabled and no key,
+        # but the guard is repeated here because tests and operators can flip
+        # the provider at runtime without re-running that validator.
+        if not settings.retrieval_second_stage_reranker_allow_external_content:
+            raise ValueError(
+                "jev reranker requires retrieval_second_stage_reranker_allow_external_content"
+            )
+        config = typesafe_config_from_settings(settings)
+        if not config.enabled:
+            raise ValueError("jev reranker requires TYPESAFE_API_KEY")
+        return _JevRuntimeReranker(config)
     raise ValueError(f"unsupported second-stage reranker provider: {provider}")
 
 
@@ -708,7 +846,18 @@ def _derived_artifact_keys(candidate: _SearchCandidate) -> tuple[str, ...]:
     return tuple(keys)
 
 
+def _is_canon_candidate(candidate: _SearchCandidate) -> bool:
+    """A canon page is authored by a human, so it is never an unsourced capture."""
+    if candidate.source_type == "canon":
+        return True
+    metadata = candidate.item_metadata or {}
+    return isinstance(metadata.get("canon"), dict)
+
+
 def _artifact_provenance(candidate: _SearchCandidate) -> tuple[str, str]:
+    if _is_canon_candidate(candidate):
+        return "canon", _ARTIFACT_PROVENANCE_LABELS["canon"]
+
     derived_keys = _derived_artifact_keys(candidate)
     if derived_keys:
         key = derived_keys[0]
@@ -738,7 +887,12 @@ def _trace_counts(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
 
 def _source_support_level(candidate: _SearchCandidate) -> str | None:
     value = _metadata_value(candidate, "source_support_level")
-    return str(value) if isinstance(value, str) and value else None
+    if isinstance(value, str) and value:
+        return value
+    # Authored canon is a first-party source, never a partial or unsourced one.
+    if _is_canon_candidate(candidate):
+        return "direct_source"
+    return None
 
 
 def _tags_request_derived_artifacts(tags: list[str] | None) -> bool:
@@ -1215,7 +1369,7 @@ def _build_disabled_reranker_trace(*, reason: str = "disabled") -> dict[str, Any
     }
 
 
-def _apply_second_stage_reranker(
+async def _apply_second_stage_reranker(
     *,
     query: str,
     limit: int,
@@ -1256,12 +1410,27 @@ def _apply_second_stage_reranker(
         trace["status"] = "missing_provider"
         return scored_candidates, trace, {}
 
+    # A provider that reaches the network must be cancelled at the budget, not
+    # merely measured after the fact. wait_for enforces the deadline for any
+    # provider that awaits; the elapsed-time check below still catches a purely
+    # synchronous provider that never yields to the loop.
+    timeout_ms = settings.retrieval_second_stage_reranker_timeout_ms
     start = time.perf_counter()
     try:
-        decisions = reranker.rerank(
-            query=query,
-            candidates=[candidate for _, _, candidate in candidate_rows],
+        decisions = await asyncio.wait_for(
+            reranker.rerank(
+                query=query,
+                candidates=[candidate for _, _, candidate in candidate_rows],
+            ),
+            timeout=max(timeout_ms, 1) / 1000,
         )
+    except asyncio.TimeoutError:
+        trace["latency_ms"] = round((time.perf_counter() - start) * 1000, 3)
+        trace["status"] = "fallback_timeout"
+        logger.warning(
+            "Second-stage reranker exceeded %sms; falling back to baseline ranking", timeout_ms
+        )
+        return scored_candidates, trace, {}
     except Exception as exc:  # pragma: no cover - exercised through monkeypatched tests
         trace["latency_ms"] = round((time.perf_counter() - start) * 1000, 3)
         trace["status"] = "fallback_error"
@@ -1271,7 +1440,7 @@ def _apply_second_stage_reranker(
 
     latency_ms = round((time.perf_counter() - start) * 1000, 3)
     trace["latency_ms"] = latency_ms
-    if latency_ms > settings.retrieval_second_stage_reranker_timeout_ms:
+    if latency_ms > timeout_ms:
         trace["status"] = "fallback_timeout"
         return scored_candidates, trace, {}
 
@@ -1524,6 +1693,41 @@ class SearchService:
                 continue
         return verified
 
+    async def _execute_candidate_sql(self, statement, params: dict, *, stage: str):
+        started = time.perf_counter()
+        status = "error"
+        try:
+            result = await self.db.execute(statement, params)
+            status = "ok"
+            return result
+        finally:
+            duration_ms = round((time.perf_counter() - started) * 1000, 3)
+            self.last_sql_timings_ms[stage] = duration_ms
+            if status != "ok":
+                # SQLAlchemy exceptions can contain bound query and memory content.
+                logger.warning("retrieval_sql_failed", extra={
+                    "stage": stage, "duration_ms": duration_ms, "status": status,
+                })
+
+    async def _can_use_selective_rooms(self, room_ids: list, plan: _EmbeddingSearchPlan) -> bool:
+        """Bound the strategy probe, including chunk fanout, without fetching content.
+
+        The main query repeats these guards in its own snapshot before using any
+        bounded member set. Growth between statements triggers a standard retry;
+        a truncated set can never become a partial search result.
+        """
+        rows = (await self._execute_candidate_sql(text(f"""
+            /* selective_room_probe */
+            WITH {_selective_room_guard_ctes(plan)}
+            SELECT use_selective FROM selective_guard
+        """), {
+            "tenant_id": self.tenant_id, "room_ids": room_ids,
+            "item_probe_limit": _SELECTIVE_ROOM_MAX_ITEMS + 1,
+            "chunk_probe_limit": _SELECTIVE_ROOM_MAX_CHUNKS + 1,
+            "embedding_profile_name": plan.profile_name,
+        }, stage="room_strategy_probe")).fetchall()
+        return bool(rows[0].use_selective)
+
     async def vector_search(
         self,
         query: str,
@@ -1561,7 +1765,10 @@ class SearchService:
         context_budget_chars: int | None = None,
         include_derived_artifacts: bool = False,
         corpus_class: Literal["all", "raw_capture", "curated_memory_entry"] = "all",
+        _allow_selective_rooms: bool = True,
     ) -> list[SearchResult]:
+        self.last_sql_timings_ms: dict[str, float] = {}
+        self.last_candidate_strategy = "standard"
         lens_profile = resolve_retrieval_lens(retrieval_lens)
         derived_artifacts_requested = include_derived_artifacts or _tags_request_derived_artifacts(tags)
         query_intent = _apply_derived_artifact_policy(
@@ -1596,11 +1803,10 @@ class SearchService:
         # semantic_candidates_where is shared by both the flat and the per-scope
         # ranked variant below, so the candidate-generation filters can never
         # drift between them.
-        semantic_candidates_where = f"""
-                WHERE i.status = 'ready'
+        item_eligibility = """
+                i.status = 'ready'
                   AND i.deleted_at IS NULL
                   AND i.tenant_id = :tenant_id
-                  {embedding_plan.profile_filter}
                   AND (
                       CAST(:historical_mode AS boolean) IS TRUE
                       OR NOT EXISTS (
@@ -1623,7 +1829,7 @@ class SearchService:
                       )
                   )
                   AND (CAST(:source_type AS varchar) IS NULL OR i.source_type = :source_type)
-                  AND (CAST(:item_ids AS uuid[]) IS NULL OR e.item_id = ANY(CAST(:item_ids AS uuid[])))
+                  AND (CAST(:item_ids AS uuid[]) IS NULL OR i.id = ANY(CAST(:item_ids AS uuid[])))
                   AND (
                       CAST(:room_ids AS uuid[]) IS NULL
                       OR EXISTS (
@@ -1680,7 +1886,49 @@ class SearchService:
                   AND (CAST(:date_from AS timestamptz) IS NULL OR COALESCE(i.effective_date, i.created_at) >= :date_from)
                   AND (CAST(:date_to   AS timestamptz) IS NULL OR COALESCE(i.effective_date, i.created_at) <= :date_to)
         """
-        if per_scope_candidate_cap is None:
+        semantic_candidates_where = f"WHERE {item_eligibility} {embedding_plan.profile_filter}"
+        selective_rooms = False
+        if (
+            settings.retrieval_selective_room_search_enabled and _allow_selective_rooms
+            and room_ids and len(room_ids) <= _SELECTIVE_ROOM_MAX_ROOMS
+            and per_scope_candidate_cap is None and embedding_error is None
+        ):
+            selective_rooms = await self._can_use_selective_rooms(room_ids, embedding_plan)
+        lexical_item_source = "items i"
+        lexical_exists_barrier = ""
+        if selective_rooms:
+            self.last_candidate_strategy = "selective_room"
+            # Start with room membership instead of sorting every embedding before
+            # selective filters. OFFSET 0 keeps each point lookup correlated.
+            semantic_candidates_cte = f"""
+            WITH {_selective_room_guard_ctes(embedding_plan)}, eligible_items AS MATERIALIZED (
+                SELECT scoped.id FROM eligible_room_items member
+                JOIN LATERAL (
+                    SELECT i.id FROM items i
+                    WHERE i.id = member.item_id AND ({item_eligibility})
+                    OFFSET 0
+                ) scoped ON true
+                WHERE (SELECT use_selective FROM selective_guard)
+            ), semantic_candidates AS MATERIALIZED (
+                SELECT e.item_id, e.chunk_text, e.chunk_index, e.distance
+                FROM eligible_items eligible
+                JOIN LATERAL (
+                    SELECT e.item_id, e.chunk_text, e.chunk_index,
+                        e.{embedding_plan.half_column} <=> CAST(:vec AS halfvec({embedding_plan.dimensions})) AS distance
+                    FROM {embedding_plan.table_name} e
+                    WHERE e.tenant_id = :tenant_id AND e.item_id = eligible.id
+                    {embedding_plan.profile_filter}
+                    OFFSET 0
+                ) e ON true
+                ORDER BY e.distance ASC
+                LIMIT :semantic_candidate_limit
+            ),
+            """
+            lexical_item_source = "eligible_items eligible JOIN items i ON i.id = eligible.id"
+            # Prevent EXISTS from becoming a full embedding-ID aggregation before
+            # the much smaller keyword/room eligibility set is considered.
+            lexical_exists_barrier = "OFFSET 0"
+        elif per_scope_candidate_cap is None:
             # No cap requested: keep the exact prior flat-LIMIT behaviour, with
             # no partitioning overhead, for every caller that doesn't ask for it.
             semantic_candidates_cte = f"""
@@ -1702,13 +1950,15 @@ class SearchService:
             # A cap is requested: rank candidates within each scope_label before
             # the flat limit applies, so a scope with many close matches cannot
             # use up every slot and starve scopes with fewer, lower-scoring hits.
+            #
+            # Eligibility is resolved once per item, before the embedding join,
+            # and chunk_text is hydrated only for the capped rows. Filtering the
+            # embedding table directly repeated every item predicate once per
+            # embedding (measured: 153786 item lookups, 17.8s on live data).
             semantic_candidates_cte = f"""
-            WITH semantic_ranked AS MATERIALIZED (
+            WITH eligible_scoped_items AS MATERIALIZED (
                 SELECT
-                    e.item_id,
-                    e.chunk_text,
-                    e.chunk_index,
-                    e.{embedding_plan.half_column} <=> CAST(:vec AS halfvec({embedding_plan.dimensions})) AS distance,
+                    i.id,
                     (
                         CASE
                             WHEN COALESCE(
@@ -1722,111 +1972,66 @@ class SearchService:
                             ELSE BTRIM(i.metadata->'memory_entry'->'scope'->>'type')
                         END
                     ) AS scope_label_partition
-                FROM {embedding_plan.table_name} e
-                JOIN items i ON e.item_id = i.id
-                {semantic_candidates_where}
+                FROM items i
+                WHERE {item_eligibility}
+            ),
+            semantic_ranked AS MATERIALIZED (
+                SELECT
+                    e.id AS embedding_id,
+                    e.item_id,
+                    e.chunk_index,
+                    e.{embedding_plan.half_column} <=> CAST(:vec AS halfvec({embedding_plan.dimensions})) AS distance,
+                    eligible.scope_label_partition
+                FROM eligible_scoped_items eligible
+                JOIN {embedding_plan.table_name} e ON e.item_id = eligible.id
+                WHERE TRUE {embedding_plan.profile_filter}
             ),
             semantic_candidates AS MATERIALIZED (
-                SELECT item_id, chunk_text, chunk_index, distance
+                SELECT
+                    capped.item_id,
+                    hydrate.chunk_text,
+                    capped.chunk_index,
+                    capped.distance
                 FROM (
-                    SELECT
-                        item_id, chunk_text, chunk_index, distance,
-                        ROW_NUMBER() OVER (
-                            PARTITION BY scope_label_partition
-                            ORDER BY distance ASC
-                        ) AS rn
-                    FROM semantic_ranked
-                ) ranked_by_scope
-                WHERE rn <= :per_scope_candidate_cap
-                ORDER BY distance ASC
-                LIMIT :semantic_candidate_limit
+                    SELECT embedding_id, item_id, chunk_index, distance
+                    FROM (
+                        SELECT
+                            embedding_id, item_id, chunk_index, distance,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY scope_label_partition
+                                ORDER BY distance ASC
+                            ) AS rn
+                        FROM semantic_ranked
+                    ) ranked_by_scope
+                    WHERE rn <= :per_scope_candidate_cap
+                    ORDER BY ranked_by_scope.distance ASC
+                    LIMIT :semantic_candidate_limit
+                ) capped
+                JOIN {embedding_plan.table_name} hydrate
+                  ON hydrate.id = capped.embedding_id
+                ORDER BY capped.distance ASC
             ),
             """
+        guarded_result_prefix = ", guarded_results AS (" if selective_rooms else ""
+        guarded_result_suffix = """
+            )
+            SELECT guard.use_selective AS selective_guard_passed, result.*
+            FROM selective_guard guard LEFT JOIN guarded_results result ON guard.use_selective
+            ORDER BY result.score DESC, result.item_id ASC
+        """ if selective_rooms else ""
         sql = text(f"""
             {semantic_candidates_cte}
             lexical_match_window AS MATERIALIZED (
                 SELECT i.id AS item_id
-                FROM items i
-                WHERE i.status = 'ready'
-                  AND i.deleted_at IS NULL
-                  AND i.tenant_id = :tenant_id
+                FROM {lexical_item_source}
+                WHERE {item_eligibility}
                   AND i.search_vector @@ plainto_tsquery('english', :query)
-                  AND (
-                      CAST(:historical_mode AS boolean) IS TRUE
-                      OR NOT EXISTS (
-                          SELECT 1 FROM memory_entries current_me
-                          WHERE current_me.tenant_id = i.tenant_id
-                            AND current_me.item_id = i.id
-                            AND (
-                                current_me.superseded_by_entry_id IS NOT NULL
-                                OR current_me.valid_until <= CURRENT_TIMESTAMP
-                            )
-                      )
-                  )
-                  AND (
-                      CAST(:historical_mode AS boolean) IS TRUE
-                      OR NOT EXISTS (
-                          SELECT 1 FROM source_records current_sr
-                          WHERE current_sr.tenant_id = i.tenant_id
-                            AND current_sr.item_id = i.id
-                            AND current_sr.status IN ('stale', 'failed', 'deleted', 'superseded')
-                      )
-                  )
-                  AND (CAST(:source_type AS varchar) IS NULL OR i.source_type = :source_type)
-                  AND (CAST(:item_ids AS uuid[]) IS NULL OR i.id = ANY(CAST(:item_ids AS uuid[])))
-                  AND (
-                      CAST(:room_ids AS uuid[]) IS NULL
-                      OR EXISTS (
-                          SELECT 1 FROM room_memberships rm
-                          WHERE rm.tenant_id = :tenant_id
-                            AND rm.item_id = i.id
-                            AND rm.room_id = ANY(CAST(:room_ids AS uuid[]))
-                      )
-                  )
-                  AND (
-                      CAST(:scope_type AS text) IS NULL
-                      OR COALESCE(
-                          i.metadata->'memory_entry'->'scope'->>'type',
-                          CASE WHEN CAST(:scope_type AS text) = 'tenant_shared' THEN 'tenant_shared' ELSE NULL END
-                      ) = CAST(:scope_type AS text)
-                  )
-                  AND (
-                      CAST(:scope_key AS text) IS NULL
-                      OR i.metadata->'memory_entry'->'scope'->>'key' = CAST(:scope_key AS text)
-                  )
-                  AND (
-                      CAST(:scope_labels AS text[]) IS NULL
-                      OR (
-                          CASE
-                              WHEN COALESCE(
-                                  NULLIF(BTRIM(i.metadata->'memory_entry'->'scope'->>'type'), ''),
-                                  'tenant_shared'
-                              ) = 'tenant_shared' THEN 'tenant_shared'
-                              WHEN NULLIF(BTRIM(i.metadata->'memory_entry'->'scope'->>'key'), '') IS NOT NULL
-                                  THEN BTRIM(i.metadata->'memory_entry'->'scope'->>'type')
-                                       || '/'
-                                       || BTRIM(i.metadata->'memory_entry'->'scope'->>'key')
-                              ELSE BTRIM(i.metadata->'memory_entry'->'scope'->>'type')
-                          END
-                      ) = ANY(CAST(:scope_labels AS text[]))
-                  )
-                  AND (
-                      CAST(:exclude_private_memory_scopes AS boolean) IS FALSE
-                      OR i.metadata->'memory_entry' IS NULL
-                      OR COALESCE(i.metadata->'memory_entry'->'scope'->>'type', 'tenant_shared') = 'tenant_shared'
-                  )
-                  AND (
-                      CAST(:tags AS text[]) IS NULL
-                      OR (CAST(:tags_mode AS text) = 'all' AND i.tags @> CAST(:tags AS text[]))
-                      OR (CAST(:tags_mode AS text) = 'any' AND i.tags && CAST(:tags AS text[]))
-                  )
-                  AND (CAST(:date_from AS timestamptz) IS NULL OR COALESCE(i.effective_date, i.created_at) >= :date_from)
-                  AND (CAST(:date_to AS timestamptz) IS NULL OR COALESCE(i.effective_date, i.created_at) <= :date_to)
                   AND EXISTS (
                       SELECT 1
                       FROM {embedding_plan.table_name} eligible_embedding
                       WHERE eligible_embedding.item_id = i.id
                         {embedding_plan.profile_filter.replace('e.', 'eligible_embedding.')}
+                        {lexical_exists_barrier}
                   )
                 LIMIT :lexical_candidate_limit
             ),
@@ -1913,6 +2118,7 @@ class SearchService:
                     ) AS rn
                 FROM scored
             )
+            {guarded_result_prefix}
             SELECT
                 item_id, chunk_text, chunk_index,
                 title, summary, source_type, source_url, tags, created_at,
@@ -1928,6 +2134,7 @@ class SearchService:
             WHERE rn = 1
             ORDER BY score DESC, item_id ASC
             LIMIT :candidate_limit
+            {guarded_result_suffix}
         """)
 
         if embedding_error is not None:
@@ -1950,7 +2157,7 @@ class SearchService:
             )
         else:
             rows = (
-                await self.db.execute(
+                await self._execute_candidate_sql(
                 sql,
                 {
                     "vec": vec_str,
@@ -1975,9 +2182,40 @@ class SearchService:
                     "exclude_private_memory_scopes": exclude_private_memory_scopes,
                     "historical_mode": historical_mode,
                     "embedding_profile_name": embedding_plan.profile_name,
+                    "item_probe_limit": _SELECTIVE_ROOM_MAX_ITEMS + 1,
+                    "chunk_probe_limit": _SELECTIVE_ROOM_MAX_CHUNKS + 1,
                     },
+                    stage="hybrid_query",
                 )
             ).fetchall()
+
+        if selective_rooms:
+            if rows and not rows[0].selective_guard_passed:
+                previous_timings = dict(self.last_sql_timings_ms)
+                try:
+                    # Preserve the full request and reuse the embedding. This retry
+                    # is standard-only, so concurrent writers cannot cause a loop.
+                    return await self.vector_search(
+                        query=query, limit=limit, source_type=source_type,
+                        retrieval_lens=retrieval_lens, item_ids=item_ids, room_ids=room_ids,
+                        scope_type=scope_type, scope_key=scope_key, scope_labels=scope_labels,
+                        per_scope_candidate_cap=per_scope_candidate_cap,
+                        tags=tags, tags_mode=tags_mode, date_from=date_from, date_to=date_to,
+                        min_score=min_score, query_vector=query_vec,
+                        query_embedding_error=embedding_error,
+                        exclude_private_memory_scopes=exclude_private_memory_scopes,
+                        candidate_limit=candidate_limit, include_neighbor_chunks=include_neighbor_chunks,
+                        neighbor_chunk_window=neighbor_chunk_window, context_budget_chars=context_budget_chars,
+                        include_derived_artifacts=include_derived_artifacts, corpus_class=corpus_class,
+                        _allow_selective_rooms=False,
+                    )
+                finally:
+                    for stage, duration in previous_timings.items():
+                        self.last_sql_timings_ms[stage] = self.last_sql_timings_ms.get(stage, 0.0) + duration
+                    if self.last_ranking_trace is not None:
+                        self.last_ranking_trace["sql_timings_ms"] = dict(self.last_sql_timings_ms)
+                        self.last_ranking_trace["selective_room_retry"] = True
+            rows = [row for row in rows if row.item_id is not None]
 
         candidates = [
             _SearchCandidate(
@@ -2091,7 +2329,7 @@ class SearchService:
             key=lambda pair: pair[0],
             reverse=True,
         )
-        reranked, second_stage_trace, second_stage_item_trace = _apply_second_stage_reranker(
+        reranked, second_stage_trace, second_stage_item_trace = await _apply_second_stage_reranker(
             query=query,
             limit=limit,
             effective_candidate_limit=effective_candidate_limit,
@@ -2346,6 +2584,7 @@ class SearchService:
                     source_item_id=source_item_id,
                     source_span=source_span,
                     created_at=candidate.created_at,
+                    **source_date_evidence(candidate.item_metadata),
                     chunk_text=candidate.chunk_text,
                     chunk_index=candidate.chunk_index,
                     score=float(adjusted_score),
@@ -2397,6 +2636,8 @@ class SearchService:
             )
 
         self.last_ranking_trace = {
+            "candidate_strategy": "selective_room" if selective_rooms else "standard",
+            "sql_timings_ms": dict(self.last_sql_timings_ms),
             "ranking_features_version": 2,
             "retrieval_mode": "lexical_degraded" if embedding_error is not None else "hybrid",
             "dependency_degradation": (

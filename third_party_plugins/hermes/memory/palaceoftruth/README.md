@@ -172,9 +172,17 @@ write-back is explicitly delegated.
   available. Explicit cron writes and retained automatic turns include
   `metadata.runtime`, while `metadata.capture_origin` distinguishes
   `automatic_turn_sync` from `explicit_memory_tool`.
+  Hermes core passes `agent_context="cron"` for scheduled jobs (see #80646).
+  The plugin treats that context as lifecycle-suppressed only: automatic
+  completed-turn sync and the built-in-memory mirror are skipped for cron, but
+  the deliberate operator tools (`palace_remember`, `palace_remember_bulk`,
+  `palace_promote_to_shared`) stay available - matching this retention policy
+  and the pre-#80646 behavior. Genuinely delegated contexts such as `subagent`
+  keep explicit tools disabled. Per-job cron capture suppression is still the
+  `cron_automatic_capture_disabled_job_ids` denylist above.
   This is retention control, not an access-control boundary: direct Palace API
   writes and explicit memory tools remain possible by design. Deployment
-  consumers must install or pin plugin `1.0.37`; an older vendored copy cannot
+  consumers must install or pin plugin `1.0.40`; an older vendored copy cannot
   enforce this policy.
 - `palace_remember` reports write contract status honestly. A successful tool
   call can still mean accepted or queued rather than durable; inspect the
@@ -318,7 +326,7 @@ Release process:
 - The same CI run also publishes the matching container image tag:
   `ghcr.io/palaceoftruth/palaceoftruth/hermes-memory-plugin:<commit-sha>`
 
-### Promote an existing agent memory to shared scope (1.0.38)
+### Promote an existing agent memory to shared scope (1.0.39)
 
 Call `palace_promote_to_shared({"entry_id": "<memory entry UUID>"})` to copy one
 existing memory from the caller's canonical agent scope to `tenant_shared`.
@@ -340,7 +348,7 @@ contract: an accepted or queued job is not yet a completed, indexed memory. Poll
 another authorized agent to verify visibility. Errors from an older backend or
 missing grants are returned without an alternate write attempt.
 
-Deploy the backend first, install plugin 1.0.38, then enable the grant only for the
+Deploy the backend first, install plugin 1.0.39, then enable the grant only for the
 intended clients. Use the operator-authenticated endpoint
 `PATCH /api/v1/admin/tenants/{tenant_id}/mcp-clients/{client_id}/shared-memory-promotion`
 with `{"enabled": true}`. It preserves other grants and the client credential.

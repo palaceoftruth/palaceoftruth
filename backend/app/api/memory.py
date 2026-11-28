@@ -74,6 +74,7 @@ from app.services.memory import (
 from app.services.mcp_containment import request_containment_mode, request_is_contained_agent_client
 from app.services.memory_admission import evaluate_memory_write_admission
 from app.services.memory_provenance import derive_created_by_role
+from app.services.checkpoint_receipt import read_checkpoint_receipt
 from app.services.memory_telemetry import record_retrieval
 from app.services.memory_trajectory import retrieve_memory_trajectory
 from app.services.memory_promotion import promote_memory_entry_to_shared
@@ -153,6 +154,17 @@ def _record_retrieval_metrics(
         duration_ms = getattr(trace, trace_name, None)
         if isinstance(duration_ms, (int, float)):
             stage_seconds[stage] = duration_ms / 1000
+    # Only forward the fixed diagnostic stage allowlist. These are durations,
+    # so caller queries, IDs, and error response bodies never become labels.
+    for stage in ("embedding", "routing", "search", "room_loading", "result_handling", "rerank", "batched_search", "broad_search", "merge", "room_strategy_probe", "hybrid_query"):
+        duration_ms = (getattr(trace, "stage_timings_ms", {}) or {}).get(stage)
+        if isinstance(duration_ms, (int, float)):
+            stage_seconds[stage] = duration_ms / 1000
+    explicit_sql_stages = set(stage_seconds) & {"room_strategy_probe", "hybrid_query"}
+    for attempt in (getattr(trace, "search_attempts", []) or []):
+        for stage, duration_ms in (getattr(attempt, "sql_timings_ms", {}) or {}).items():
+            if stage in {"room_strategy_probe", "hybrid_query"} and stage not in explicit_sql_stages and isinstance(duration_ms, (int, float)):
+                stage_seconds[stage] = stage_seconds.get(stage, 0.0) + duration_ms / 1000
     record_retrieval(
         endpoint=endpoint,
         outcome=outcome,
@@ -408,6 +420,18 @@ def _trace_diagnostics(trace: Any) -> dict[str, Any]:
         "reuse_metrics": _trace_reuse_metrics(trace),
         "budget_truncated": getattr(trace, "context_budget_truncated", None),
         "completeness_warning": getattr(trace, "completeness_warning", None),
+        "stage_timings_ms": getattr(trace, "stage_timings_ms", {}) or {},
+        "search_attempts": [
+            {
+                "reason": getattr(attempt, "reason", None),
+                "status": getattr(attempt, "status", None),
+                "duration_ms": getattr(attempt, "duration_ms", None),
+                "error_class": getattr(attempt, "error_class", None),
+                "sql_timings_ms": getattr(attempt, "sql_timings_ms", {}) or {},
+                "candidate_strategy": getattr(attempt, "candidate_strategy", None),
+            }
+            for attempt in (getattr(trace, "search_attempts", []) or [])
+        ],
     }
     searched_scopes = getattr(trace, "searched_scopes", None)
     if searched_scopes is not None:
@@ -487,6 +511,7 @@ async def whoami(request: Request) -> MemoryWhoAmIResponse:
     return MemoryWhoAmIResponse(
         tenant_id=request.state.tenant_id,
         auth_mode=getattr(request.state, "auth_mode", None),
+        credential_id=getattr(getattr(request.state, "auth_context", None), "subject_id", None),
         mcp_client_id=getattr(request.state, "mcp_client_id", None),
         mcp_client_key=getattr(request.state, "mcp_client_key", None),
         agent_scope_key=getattr(request.state, "mcp_agent_scope_key", None),
@@ -1041,6 +1066,33 @@ async def get_memory_job(
     if not job or job.tenant_id != request.state.tenant_id or job.job_type != MEMORY_JOB_TYPE:
         raise HTTPException(status_code=404, detail="Memory job not found")
     return serialize_memory_job(job)
+
+
+@router.get("/jobs/{job_id}/checkpoint-receipt", dependencies=[Depends(require_mcp_scope("read"))])
+async def get_checkpoint_receipt(
+    job_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    job = await db.get(Job, job_id)
+    if not job or job.tenant_id != request.state.tenant_id or job.job_type != MEMORY_JOB_TYPE:
+        raise HTTPException(status_code=404, detail="Checkpoint not found")
+    from collections.abc import Mapping
+    payload = job.payload
+    if not isinstance(payload, Mapping):
+        raise HTTPException(status_code=409, detail="Checkpoint scope missing")
+    scope_type, scope_key = payload.get("scope_type"), payload.get("scope_key")
+    if not isinstance(scope_type, str) or scope_type not in {"agent", "workspace", "session", "tenant_shared"} or (scope_type != "tenant_shared" and not isinstance(scope_key, str)):
+        raise HTTPException(status_code=409, detail="Checkpoint scope missing")
+    _enforce_delegated_grant_retrieval(
+        request, agent_scope_keys=[scope_key] if scope_type == "agent" and isinstance(scope_key, str) else [],
+        workspace_scope_keys=[scope_key] if scope_type == "workspace" and isinstance(scope_key, str) else [],
+        tenant_shared=scope_type == "tenant_shared", broad=scope_type not in {"agent", "workspace"},
+    )
+    if request_is_contained_agent_client(request):
+        if scope_type != "agent" or scope_key != getattr(request.state, "mcp_agent_scope_key", None):
+            raise HTTPException(status_code=403, detail="Checkpoint outside bound agent scope")
+    return await read_checkpoint_receipt(db, job=job, tenant_id=request.state.tenant_id)
 
 
 @router.get("/jobs", response_model=MemoryJobListResponse, dependencies=[Depends(require_mcp_scope("read"))])

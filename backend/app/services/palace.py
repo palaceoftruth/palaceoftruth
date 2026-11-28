@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -73,6 +74,7 @@ from app.schemas.palace import (
     PalaceRankingTrace,
     PalaceRankingTraceResult,
     PalaceRetrieveTrace,
+    PalaceSearchAttemptTiming,
     PalaceRoomArtifactBlocker,
     PalaceRoomArtifactHealthSummary,
     PalaceRoomDetail,
@@ -99,6 +101,7 @@ from app.services.queue_telemetry import build_worker_backpressure
 from app.schemas.search import SearchResult
 from app.services.diary_rollups import build_diary_rollup_summary
 from app.services.fact_registry import build_fact_registry_summary
+from app.services.canon import CANON_SYNC_PROBE_TIMEOUT_SECONDS
 from app.services.item_processing import process_prebuilt_item
 from app.services.retrieval_hints import (
     rebuild_room_retrieval_hints,
@@ -367,7 +370,8 @@ def _source_kind_label(source_kind: str) -> str:
     return source_kind.capitalize()
 
 
-def _sync_source_summary(source: SyncSource) -> SyncSourceSummary:
+def sync_source_summary(source: SyncSource) -> SyncSourceSummary:
+    """The one projection of a sync source. Two of these drift apart."""
     return SyncSourceSummary(
         id=source.id,
         name=source.name,
@@ -385,6 +389,10 @@ def _sync_source_summary(source: SyncSource) -> SyncSourceSummary:
         endpoint_url=source.endpoint_url,
         region=source.region,
         force_path_style=bool(source.force_path_style),
+        target_kind=source.target_kind or "rooms",
+        canon_section_default=source.canon_section_default or "reference",
+        canon_room_id=source.canon_room_id,
+        canon_owns_pages=bool(source.canon_owns_pages),
         last_synced_at=source.last_synced_at,
         last_error=source.last_error,
     )
@@ -454,6 +462,22 @@ def _encrypt_repo_credential(value: str) -> str:
 
 def _decrypt_repo_credential(value: str) -> str:
     return decrypt_secret(value, key=_sync_source_secret_key())
+
+
+def repo_credential_secret(source: SyncSource) -> str | None:
+    """The token this binding clones with, or ``None`` when it needs none.
+
+    Public so a caller that talks to the provider's API uses the same credential
+    as the clone, rather than growing a second way to find one.
+    """
+    if source.credential_type == "deployment_github_pat":
+        return settings.github_pat or None
+    if source.credential_ciphertext:
+        try:
+            return _decrypt_repo_credential(source.credential_ciphertext)
+        except ValueError:
+            return None
+    return None
 
 
 def _is_remote_repo_source(source: SyncSource) -> bool:
@@ -554,12 +578,20 @@ def _resolve_sync_source_values(
     endpoint_url: str | None,
     region: str | None,
     force_path_style: bool,
+    target_kind: str = "rooms",
+    canon_section_default: str = "reference",
+    canon_room_id: uuid.UUID | None = None,
     existing_source: SyncSource | None = None,
     clear_stored_credential: bool = False,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     normalized_extensions = _normalized_allowed_extensions(allowed_extensions)
     resolved_credential_type = "none"
     credential_ciphertext = None
+    binding_values: dict[str, Any] = {
+        "target_kind": target_kind,
+        "canon_section_default": canon_section_default,
+        "canon_room_id": canon_room_id,
+    }
 
     if source_kind == "s3":
         if not bucket:
@@ -576,6 +608,7 @@ def _resolve_sync_source_values(
             prefix=normalized_prefix,
         )
         return {
+            **binding_values,
             "root_path": resolved_root_path,
             "source_kind": "s3",
             "credential_type": "none",
@@ -602,6 +635,7 @@ def _resolve_sync_source_values(
             clear_stored_credential=clear_stored_credential,
         )
         return {
+            **binding_values,
             "root_path": root_path,
             "source_kind": "repo",
             "credential_type": resolved_credential_type,
@@ -622,6 +656,7 @@ def _resolve_sync_source_values(
             detail="Repo credentials are only valid for remote github.com repo URLs",
         )
     return {
+        **binding_values,
         "root_path": resolved_root_path,
         "source_kind": source_kind,
         "credential_type": "none",
@@ -646,6 +681,40 @@ async def _ensure_sync_source_mutable(db: AsyncSession, *, tenant_id: str, sourc
     )
     if active is not None:
         raise HTTPException(status_code=409, detail="Sync source has an active sync run")
+
+
+async def _ensure_canon_room_exists(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    room_id: uuid.UUID | None,
+) -> None:
+    """A canon binding may only point at a room this tenant owns."""
+    if room_id is None:
+        return
+    room = await db.scalar(
+        select(Room.id)
+        .where(Room.tenant_id == tenant_id)
+        .where(Room.id == room_id)
+        .limit(1)
+    )
+    if room is None:
+        raise HTTPException(status_code=404, detail="room not found")
+
+
+async def _sync_source_has_any_run(db: AsyncSession, *, tenant_id: str, source_id: uuid.UUID) -> bool:
+    """True once the source has run at all, failed runs included.
+
+    Retargeting is only safe before the first run: after that, ``SyncRun`` and
+    ``SyncSourceFile`` rows describe work done under the old target.
+    """
+    run_id = await db.scalar(
+        select(SyncRun.id)
+        .where(SyncRun.tenant_id == tenant_id)
+        .where(SyncRun.sync_source_id == source_id)
+        .limit(1)
+    )
+    return run_id is not None
 
 
 def _ensure_sync_source_active(source: SyncSource) -> None:
@@ -1023,6 +1092,14 @@ async def mark_item_dirty(
 
 
 async def create_sync_source(db: AsyncSession, *, tenant_id: str, body: SyncSourceCreate) -> SyncSource:
+    # Bucket sources are out of scope for canon in v1: a binding reads markdown
+    # through the repo transport, so anything else is a caller mistake.
+    if body.target_kind == "canon" and body.source_kind not in ("repo", "folder"):
+        # Remote repos and local checkouts are both git trees this engine can
+        # read. Object storage has no commit history and is out of scope in v1.
+        raise HTTPException(status_code=422, detail="a canon binding requires a repo source")
+    await _ensure_canon_room_exists(db, tenant_id=tenant_id, room_id=body.canon_room_id)
+
     resolved = _resolve_sync_source_values(
         source_kind=body.source_kind,
         root_path=body.root_path,
@@ -1036,7 +1113,18 @@ async def create_sync_source(db: AsyncSession, *, tenant_id: str, body: SyncSour
         endpoint_url=body.endpoint_url,
         region=body.region,
         force_path_style=body.force_path_style,
+        target_kind=body.target_kind,
+        canon_section_default=body.canon_section_default,
+        canon_room_id=body.canon_room_id,
     )
+
+    if resolved["target_kind"] == "canon":
+        # Before the insert: a binding nobody can read is refused here, not
+        # discovered by the first scheduled run.
+        await probe_canon_repo(
+            str(resolved["root_path"]),
+            credential_ciphertext=resolved["credential_ciphertext"],
+        )
 
     source = SyncSource(
         tenant_id=tenant_id,
@@ -1052,6 +1140,10 @@ async def create_sync_source(db: AsyncSession, *, tenant_id: str, body: SyncSour
         force_path_style=resolved["force_path_style"],
         scan_interval_seconds=resolved["scan_interval_seconds"],
         allowed_extensions=resolved["allowed_extensions"],
+        target_kind=resolved["target_kind"],
+        canon_section_default=resolved["canon_section_default"],
+        canon_room_id=resolved["canon_room_id"],
+        canon_owns_pages=True,
         status="active",
     )
     db.add(source)
@@ -1087,6 +1179,32 @@ async def update_sync_source(
         if "allowed_extensions" in fields and body.allowed_extensions is not None
         else source.allowed_extensions
     )
+
+    current_target_kind = source.target_kind or "rooms"
+    target_target_kind = (
+        body.target_kind
+        if "target_kind" in fields and body.target_kind is not None
+        else current_target_kind
+    )
+    if target_target_kind != current_target_kind and await _sync_source_has_any_run(
+        db, tenant_id=tenant_id, source_id=source.id
+    ):
+        # Every run and per-file row describes work done under the old target;
+        # retargeting after the first run would rewrite history's meaning.
+        raise HTTPException(status_code=409, detail="target_kind cannot change after a run")
+    if target_target_kind == "canon" and target_source_kind not in ("repo", "folder"):
+        raise HTTPException(status_code=422, detail="a canon binding requires a repo source")
+
+    target_canon_section_default = (
+        body.canon_section_default
+        if "canon_section_default" in fields and body.canon_section_default is not None
+        else (source.canon_section_default or "reference")
+    )
+    target_canon_room_id = (
+        body.canon_room_id if "canon_room_id" in fields else source.canon_room_id
+    )
+    if "canon_room_id" in fields:
+        await _ensure_canon_room_exists(db, tenant_id=tenant_id, room_id=target_canon_room_id)
 
     if target_source_kind == "s3":
         target_root_path = None
@@ -1136,9 +1254,22 @@ async def update_sync_source(
         endpoint_url=target_endpoint_url,
         region=target_region,
         force_path_style=target_force_path_style,
+        target_kind=target_target_kind,
+        canon_section_default=target_canon_section_default,
+        canon_room_id=target_canon_room_id,
         existing_source=source,
         clear_stored_credential=body.clear_stored_credential,
     )
+
+    if resolved["target_kind"] == "canon" and (
+        current_target_kind != "canon" or resolved["root_path"] != source.root_path
+    ):
+        # A new binding, or a binding pointed somewhere else, is only as good
+        # as its reachability; probe before the row is rewritten.
+        await probe_canon_repo(
+            str(resolved["root_path"]),
+            credential_ciphertext=resolved["credential_ciphertext"],
+        )
 
     source.name = target_name
     source.root_path = resolved["root_path"]
@@ -1152,6 +1283,9 @@ async def update_sync_source(
     source.force_path_style = resolved["force_path_style"]
     source.scan_interval_seconds = resolved["scan_interval_seconds"]
     source.allowed_extensions = resolved["allowed_extensions"]
+    source.target_kind = resolved["target_kind"]
+    source.canon_section_default = resolved["canon_section_default"]
+    source.canon_room_id = resolved["canon_room_id"]
     source.last_error = None
     await db.commit()
     await db.refresh(source)
@@ -1413,7 +1547,7 @@ async def list_sync_sources(
             query.order_by(SyncSource.created_at.desc())
         )
     ).scalars().all()
-    return [_sync_source_summary(row) for row in rows]
+    return [sync_source_summary(row) for row in rows]
 
 
 async def list_sync_runs(db: AsyncSession, tenant_id: str, *, limit: int = 20) -> list[SyncRunSummary]:
@@ -3527,7 +3661,60 @@ async def retrieve_palace(
     #   -> optional Palace room routing
     #   -> one scoped search attempt
     #   -> explicit fallback only if routing/search comes up empty
+    total_started_at = perf_counter()
+    stage_timings_ms: dict[str, float] = {}
+    search_attempts: list[PalaceSearchAttemptTiming] = []
+
+    def finish_stage(name: str, started_at: float) -> None:
+        stage_timings_ms[name] = round(max(0.0, perf_counter() - started_at) * 1000, 3)
+
+    def sql_attempt_details() -> dict[str, Any]:
+        timings = getattr(service, "last_sql_timings_ms", {}) or {}
+        strategy = getattr(service, "last_candidate_strategy", None)
+        return {
+            "sql_timings_ms": {
+                name: timings[name] for name in ("room_strategy_probe", "hybrid_query")
+                if isinstance(timings.get(name), (int, float)) and timings[name] >= 0
+            },
+            "candidate_strategy": strategy if strategy in {"standard", "selective_room"} else None,
+        }
+
+    async def timed_search(*, reason: str, **kwargs: Any) -> list[SearchResult]:
+        started_at = perf_counter()
+        try:
+            found = await service.vector_search(**kwargs)
+        except Exception as exc:
+            duration_ms = round(max(0.0, perf_counter() - started_at) * 1000, 3)
+            search_attempts.append(
+                PalaceSearchAttemptTiming(
+                    reason=reason,
+                    status="error",
+                    duration_ms=duration_ms,
+                    error_class=exc.__class__.__name__,
+                    **sql_attempt_details(),
+                )
+            )
+            # Keep logs useful without query text, tenant IDs, SQL, or result IDs.
+            logger.warning(
+                "Palace retrieval search attempt failed reason=%s status=error error_class=%s duration_ms=%.3f",
+                reason,
+                exc.__class__.__name__,
+                duration_ms,
+            )
+            raise
+        duration_ms = round(max(0.0, perf_counter() - started_at) * 1000, 3)
+        search_attempts.append(
+            PalaceSearchAttemptTiming(
+                reason=reason,
+                status="success" if found else "empty",
+                duration_ms=duration_ms,
+                **sql_attempt_details(),
+            )
+        )
+        return found
+
     await ensure_tenant_state(db, tenant_id)
+    rooms_started_at = perf_counter()
     rooms = (
         await db.execute(
             select(Room, Wing.name, RoomSnapshot.summary)
@@ -3541,6 +3728,7 @@ async def retrieve_palace(
             .where(Room.state == "active")
         )
     ).all()
+    finish_stage("room_loading", rooms_started_at)
     trace = PalaceRetrieveTrace(
         requested_scope_type=body.scope_type,
         requested_scope_key=body.scope_key,
@@ -3557,6 +3745,7 @@ async def retrieve_palace(
     global_candidate_count: int | None = None
     expanded_tunnel_target_room_ids: dict[uuid.UUID, uuid.UUID] = {}
 
+    routing_started_at = perf_counter()
     if body.room_id:
         resolved = await resolve_room(db, tenant_id, body.room_id)
         if resolved.room is not None:
@@ -3639,6 +3828,7 @@ async def retrieve_palace(
                     )
         else:
             route_abstain_reason = "no_matching_room"
+    finish_stage("routing", routing_started_at)
 
     trace.selected_wing = selected_wing
     trace.route_score = route_score
@@ -3647,6 +3837,7 @@ async def retrieve_palace(
     service = SearchService(db, embedder, tenant_id=tenant_id)
     if query_embedding_error is not None and not query_embedding_error.retryable:
         raise query_embedding_error
+    embedding_started_at = perf_counter()
     if query_vector is None and query_embedding_error is None:
         try:
             query_vector = await embedder.embed_single(body.query)
@@ -3654,6 +3845,7 @@ async def retrieve_palace(
             if not exc.retryable:
                 raise
             query_embedding_error = exc
+    finish_stage("embedding", embedding_started_at)
     if query_embedding_error is not None:
         trace.embedding_unavailable = True
         trace.retrieval_mode = "lexical_degraded"
@@ -3670,7 +3862,8 @@ async def retrieve_palace(
     retrieval_lens = getattr(body, "retrieval_lens", None)
     corpus_class = getattr(body, "corpus_class", "all")
     if candidate_room_ids:
-        results = await service.vector_search(
+        results = await timed_search(
+            reason="room_scoped",
             query=body.query,
             limit=body.limit,
             retrieval_lens=retrieval_lens,
@@ -3734,14 +3927,17 @@ async def retrieve_palace(
         results
         and candidate_room_ids
         and not body.room_id
-        and body.scope_type in {"agent", "workspace", "session"}
-        and bool(body.scope_key)
+        and (
+            (body.scope_type == "tenant_shared" and body.scope_key is None)
+            or (body.scope_type in {"agent", "workspace", "session"} and bool(body.scope_key))
+        )
         and not has_explicit_tag_filter
         and not route_low_confidence
         and quality_decision["decision"] == "rescue"
     )
     if should_rescue_explicit_scope:
-        scoped_rescue_results = await service.vector_search(
+        scoped_rescue_results = await timed_search(
+            reason="scoped_rescue",
             query=body.query,
             limit=body.limit,
             retrieval_lens=retrieval_lens,
@@ -3787,7 +3983,8 @@ async def retrieve_palace(
             )
 
     if should_merge_global_results:
-        global_results = await service.vector_search(
+        global_results = await timed_search(
+            reason="global_merge",
             query=body.query,
             limit=body.limit,
             retrieval_lens=retrieval_lens,
@@ -3855,7 +4052,8 @@ async def retrieve_palace(
                 message="Room routing was too weak, so search fell back to the whole library.",
             )
             trace.completeness_warning = trace.completeness_warning or "Global fallback used because room-scoped retrieval had low confidence."
-        results = await service.vector_search(
+        results = await timed_search(
+            reason="global_fallback",
             query=body.query,
             limit=body.limit,
             retrieval_lens=retrieval_lens,
@@ -3897,6 +4095,7 @@ async def retrieve_palace(
             },
         )
 
+    result_handling_started_at = perf_counter()
     if settings.retrieval_hint_report_enabled:
         trace.hint_report = await report_retrieval_hint_candidates(
             db,
@@ -3942,6 +4141,7 @@ async def retrieve_palace(
             f"{len(stale_results)} result(s) carry {', '.join(states)} currentness metadata; "
             "inspect last_verified_at and supersession details before reuse."
         )
+    finish_stage("result_handling", result_handling_started_at)
 
     trace.search_ranking_trace = getattr(service, "last_ranking_trace", None)
     if isinstance(trace.search_ranking_trace, dict):
@@ -3957,6 +4157,8 @@ async def retrieve_palace(
         )
     trace.route_room_candidate_count = room_candidate_count
     trace.route_global_candidate_count = global_candidate_count
+    trace.stage_timings_ms = stage_timings_ms
+    trace.search_attempts = search_attempts
 
     if routed_room_id:
         room = await db.get(Room, routed_room_id)
@@ -4023,6 +4225,8 @@ async def retrieve_palace(
         )
     )
     trace.steps = steps
+    finish_stage("total", total_started_at)
+    trace.stage_timings_ms = stage_timings_ms
 
     return PalaceRetrieveResponse(
         routed_room_id=routed_room_id,
@@ -4128,10 +4332,7 @@ def _repo_credential_value(source: SyncSource) -> str:
     return _decrypt_repo_credential(source.credential_ciphertext)
 
 
-@contextmanager
-def _repo_git_environment(source: SyncSource):
-    repo_root = _repo_checkout_dir(source).parent
-    repo_root.mkdir(parents=True, exist_ok=True)
+def _git_base_environment() -> dict[str, str]:
     # L-12: os.environ.copy() used to hand the git subprocess (and anything
     # its GIT_ASKPASS/GIT_SSH_COMMAND scripts spawn) every variable the
     # backend process holds — API_KEY, CREDENTIAL_PEPPER, DATABASE_URL,
@@ -4163,6 +4364,14 @@ def _repo_git_environment(source: SyncSource):
         if name in os.environ
     }
     env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+@contextmanager
+def _repo_git_environment(source: SyncSource):
+    repo_root = _repo_checkout_dir(source).parent
+    repo_root.mkdir(parents=True, exist_ok=True)
+    env = _git_base_environment()
     clone_url = _github_https_repo_url(source.root_path)
 
     with tempfile.TemporaryDirectory(dir=str(repo_root)) as temp_dir:
@@ -4200,6 +4409,130 @@ def _repo_git_environment(source: SyncSource):
             clone_url = _github_ssh_repo_url(source.root_path)
 
         yield env, clone_url
+
+
+# A canon binding is probed when it is created or retargeted, so a repo nobody
+# can read is a 422 on the request rather than a failed run discovered hours
+# later. Well under the 30s ceiling a request may spend here.
+# The probe has no SyncSource of its own; _repo_checkout_dir needs a tenant
+# segment for its scratch directory, and a fixed one keeps probes out of any
+# real tenant's checkout space.
+_CANON_PROBE_TENANT = "_canon_probe"
+
+
+def _canon_probe_credential_type(credential_ciphertext: str | None) -> str:
+    """Infer how the probe authenticates from the stored ciphertext alone.
+
+    ``probe_canon_repo`` only receives the ciphertext, which does not record
+    the credential type, so the decrypted value decides: an SSH key is a PEM
+    block, anything else is a GitHub token. With no stored ciphertext the only
+    credential left is the deployment PAT, which is what the run would use.
+    """
+    if credential_ciphertext:
+        try:
+            secret = _decrypt_repo_credential(credential_ciphertext)
+        except Exception:  # noqa: BLE001 - an undecryptable blob is still a PAT attempt
+            return "github_pat"
+        return "ssh_key" if "PRIVATE KEY" in secret else "github_pat"
+    if settings.github_pat:
+        return "deployment_github_pat"
+    return "none"
+
+
+def _canon_probe_source(root_path: str, credential_ciphertext: str | None) -> SyncSource:
+    """Transient source object so the probe borrows the run's git environment."""
+    return SyncSource(
+        id=uuid.uuid4(),
+        tenant_id=_CANON_PROBE_TENANT,
+        name="canon binding probe",
+        root_path=root_path,
+        source_kind="repo",
+        credential_type=_canon_probe_credential_type(credential_ciphertext),
+        credential_ciphertext=credential_ciphertext,
+        status="active",
+        scan_interval_seconds=900,
+    )
+
+
+def _probe_reason(result_stderr: str, result_stdout: str, secret: str | None) -> str:
+    """Last stderr line, with any credential scrubbed out of it."""
+    detail = (result_stderr or result_stdout or "").strip()
+    if not detail:
+        return "git command failed"
+    detail = detail.splitlines()[-1]
+    if secret:
+        detail = detail.replace(secret, "***")
+    return detail
+
+
+def _run_probe_git(args: list[str], *, env: dict[str, str], secret: str | None) -> None:
+    try:
+        result = subprocess.run(
+            args,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=CANON_SYNC_PROBE_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"repo unreachable: probe timed out after {CANON_SYNC_PROBE_TIMEOUT_SECONDS}s",
+        ) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="repo unreachable: git is not installed in the backend runtime",
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"repo unreachable: {exc.strerror or 'git could not be started'}",
+        ) from exc
+
+    if result.returncode != 0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"repo unreachable: {_probe_reason(result.stderr, result.stdout, secret)}",
+        )
+
+
+def _probe_canon_repo_blocking(root_path: str, credential_ciphertext: str | None) -> None:
+    secret = None
+    if credential_ciphertext:
+        try:
+            secret = _decrypt_repo_credential(credential_ciphertext)
+        except Exception:  # noqa: BLE001 - the probe itself reports the failure
+            secret = None
+
+    if _is_remote_github_repo(root_path):
+        source = _canon_probe_source(root_path, credential_ciphertext)
+        with _repo_git_environment(source) as (env, clone_url):
+            _run_probe_git(
+                ["git", *_GIT_HARDENING_ARGS, "ls-remote", "--heads", clone_url],
+                env=env,
+                secret=secret,
+            )
+        return
+
+    # A local checkout needs no transport; the same inert environment still
+    # applies so the probe cannot read secrets the run would not see either.
+    _run_probe_git(
+        ["git", *_GIT_HARDENING_ARGS, "-C", root_path, "rev-parse", "--verify", "HEAD"],
+        env=_git_base_environment(),
+        secret=None,
+    )
+
+
+async def probe_canon_repo(root_path: str, *, credential_ciphertext: str | None) -> None:
+    """Raise 422 ``repo unreachable: ...`` when a canon binding cannot be read.
+
+    Module level on purpose: ``create_sync_source`` calls this by name so a
+    test can monkeypatch it instead of standing up git. The blocking work runs
+    in a worker thread, and nothing here logs or echoes the credential.
+    """
+    await asyncio.to_thread(_probe_canon_repo_blocking, root_path, credential_ciphertext)
 
 
 def _prepare_repo_checkout(source: SyncSource) -> tuple[Path, str]:
@@ -4256,7 +4589,14 @@ def _iter_repo_sync_files(
         files.append(
             SyncCandidate(
                 relative_path=relative_path,
-                source_url=_github_blob_url(source.root_path, branch, relative_path),
+                source_url=(
+                    _github_blob_url(source.root_path, branch, relative_path)
+                    if branch and _is_remote_github_repo(source.root_path)
+                    # A local checkout has no blob page; the file's own URI is the
+                    # honest citation, and the room path never reaches here because
+                    # a local folder source carries no branch.
+                    else path.resolve().as_uri()
+                ),
                 source_fingerprint=f"{stat_result.st_mtime_ns}:{stat_result.st_size}",
                 file_size=stat_result.st_size,
                 modified_ns=stat_result.st_mtime_ns,
@@ -4368,6 +4708,19 @@ async def run_sync_run(
     run.error_message = None
     source.last_error = None
     await db.commit()
+
+    if (source.target_kind or "rooms") == "canon":
+        # A canon binding writes drafts through the importer, never room items,
+        # so it takes its own path instead of falling through the room sync.
+        from app.services.canon_sync import run_canon_sync
+
+        return await run_canon_sync(
+            db,
+            run=run,
+            source=source,
+            embedder=embedder,
+            llm=llm,
+        )
 
     file_rows = (
         await db.execute(
@@ -4641,6 +4994,21 @@ async def _ensure_room(db: AsyncSession, *, tenant_id: str, wing_name: str, room
     return room
 
 
+def is_canon_item(item: Any) -> bool:
+    """True for an authored canon page.
+
+    Canon pages are authored, not routed. The canon service writes the charter
+    membership itself with ``source='authored'``, so treating a canon page as a
+    routable item would delete that row, bump ``room.membership_generation`` and
+    make the drift detector fire against the page's own edit. Every caller that
+    routes or rebuilds rooms must skip canon items.
+    """
+    if getattr(item, "source_type", None) == "canon":
+        return True
+    metadata = getattr(item, "metadata_", None) or {}
+    return isinstance(metadata.get("canon"), dict)
+
+
 async def _apply_room_routing(
     db: AsyncSession,
     *,
@@ -4649,6 +5017,11 @@ async def _apply_room_routing(
     generation: int,
 ) -> set[uuid.UUID]:
     affected_rooms: set[uuid.UUID] = set()
+    # Hard skip for canon. Returning an empty affected set keeps this item out
+    # of the snapshot and retrieval-hint rebuild loop, so a canon publish can
+    # never bump a room generation and induce drift against itself.
+    if is_canon_item(item):
+        return affected_rooms
     existing_auto = (
         await db.execute(
             select(RoomMembership)

@@ -393,6 +393,45 @@ export interface PalaceSyncSource {
   force_path_style?: boolean;
   last_synced_at?: string | null;
   last_error?: string | null;
+  target_kind?: "rooms" | "canon";
+  canon_section_default?: string;
+  canon_room_id?: string | null;
+  canon_owns_pages?: boolean;
+}
+
+export interface CanonSyncBinding {
+  id: string;
+  name: string;
+  root_path: string;
+  source_kind: "folder" | "repo" | "s3";
+  status: "active" | "disabled";
+  scan_interval_seconds: number;
+  canon_section_default: string;
+  canon_room_id?: string | null;
+  canon_owns_pages: boolean;
+  last_synced_at?: string | null;
+  last_error?: string | null;
+  latest_run?: CanonSyncRun | null;
+}
+
+export interface CanonSyncWebhook {
+  token: string;
+  secret: string;
+  path: string;
+  registered: boolean;
+  hint: string;
+}
+
+export interface CanonConflictPair {
+  path: string;
+  slug: string;
+  commit_sha?: string | null;
+  file_hash?: string | null;
+  repo_text: string;
+  page_text: string;
+  page_status: string;
+  missing: boolean;
+  truncated: boolean;
 }
 
 export interface PalaceSyncRun {
@@ -1135,4 +1174,203 @@ export interface PalaceControlTower {
   palace_runs: PalaceRunSummary[];
   build_elapsed_ms?: number | null;
   section_timings_ms: Record<string, number>;
+}
+
+// --- Canon ---------------------------------------------------------------
+//
+// Canon is human-authored and authoritative. It is not a snapshot: a snapshot is
+// derived from captured items and can be regenerated, a canon page is written and
+// can only be ratified or edited by a person. The two are never merged in the UI.
+
+export type CanonSection =
+  | "identity"
+  | "rules"
+  | "glossary"
+  | "runbook"
+  | "charter"
+  | "faq"
+  | "reference";
+
+export type CanonStatus = "draft" | "published" | "archived";
+
+export interface CanonPage {
+  slug: string;
+  title: string;
+  summary: string;
+  section: CanonSection;
+  status: CanonStatus;
+  room_id: string | null;
+  parent_slug: string | null;
+  priority: number;
+  pinned_in_digest: boolean;
+  char_count: number;
+  /** Present on a detail or write response; omitted from a list. */
+  body?: string | null;
+  revision_count: number;
+  created_by_subject: string | null;
+  updated_by_subject: string | null;
+  last_confirmed_generation: number;
+  last_confirmed_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface CanonPageListResponse {
+  pages: CanonPage[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CanonRevision {
+  revision: number;
+  summary: string;
+  change_note: string | null;
+  created_by_subject: string | null;
+  created_at: string | null;
+  body_md: string;
+}
+
+export interface CanonRevisionListResponse {
+  slug: string;
+  revisions: CanonRevision[];
+  total: number;
+}
+
+export interface CanonWriteResponse {
+  page: CanonPage;
+  revision: number;
+  embedded: boolean;
+}
+
+export interface CanonDigest {
+  text: string;
+  char_count: number;
+  page_count: number;
+  truncated: boolean;
+  next: string | null;
+}
+
+export interface CanonSearchHit {
+  slug: string;
+  section: CanonSection;
+  summary: string;
+  snippet: string;
+  score: number;
+  truncated: boolean;
+}
+
+export interface CanonSearchResponse {
+  query: string;
+  hits: CanonSearchHit[];
+  total: number;
+}
+
+// --- Canon folder import --------------------------------------------------
+// Phase A returns a plan and a content-addressed plan_id. Phase B re-uploads the
+// same folder with that id, so a commit can never apply a plan the operator did
+// not see.
+
+export type CanonImportAction = "create" | "update" | "skip-unchanged" | "conflict";
+
+export interface CanonImportFile {
+  path: string;
+  slug: string;
+  title: string;
+  section: CanonSection;
+  action: CanonImportAction;
+  content_hash: string;
+  existing_status: string | null;
+  reason: string;
+}
+
+export interface CanonImportPlan {
+  plan_id: string;
+  files: CanonImportFile[];
+  counts: Record<string, number>;
+}
+
+export interface CanonImportResult {
+  slug: string;
+  action: "created" | "updated" | "skipped" | "renamed";
+  new_slug: string | null;
+}
+
+export interface CanonImportCommitResponse {
+  results: CanonImportResult[];
+  applied: number;
+  skipped: number;
+}
+
+// --- Canon drift ----------------------------------------------------------
+// Detection is the machine's half; ratification is the human's. A page can be
+// drift-suspected (the room moved past what was confirmed) or stale (published
+// and never ratified at all), and the two read differently on purpose.
+
+export type CanonDriftState = "none" | "drift-suspected" | "stale";
+
+export interface CanonDriftPage {
+  slug: string;
+  title: string;
+  room_id: string;
+  room_slug: string;
+  state: CanonDriftState;
+  confirmed_generation: number;
+  current_generation: number;
+  new_memberships: number;
+  artifact_id: string | null;
+  reason: string;
+}
+
+export interface CanonDriftList {
+  pages: CanonDriftPage[];
+  counts: Record<string, number>;
+}
+
+export interface CanonDriftDetectResponse {
+  evaluated: number;
+  created: number;
+  deduplicated: number;
+  counts: Record<string, number>;
+}
+
+/** One sync run, as the Canon route reads it. Counts are what the run did. */
+export interface CanonSyncRun {
+  id: string;
+  sync_source_id: string;
+  status: string;
+  triggered_by: string;
+  commit_sha: string | null;
+  started_at: string;
+  completed_at: string | null;
+  files_seen: number;
+  files_changed: number;
+  files_skipped: number;
+  pages_created: number;
+  pages_updated: number;
+  pages_archived: number;
+  pages_conflicted: number;
+  error_message: string | null;
+}
+
+/**
+ * One path in a run. `action` is what the run took at the time, recorded then
+ * and never recomputed, so a page a person later edits does not retroactively
+ * read as "written by the repo".
+ */
+export interface CanonSyncFile {
+  relative_path: string;
+  page_slug: string | null;
+  action: string | null;
+  status: string;
+  last_error: string | null;
+}
+
+export interface CanonSyncRunDetail extends CanonSyncRun {
+  files: CanonSyncFile[];
+}
+
+export interface CanonSyncRunList {
+  runs: CanonSyncRun[];
+  limit: number;
 }

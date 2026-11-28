@@ -390,7 +390,18 @@ def test_runtime_workers_and_smoke_use_ordered_dependency_gates() -> None:
     job = _manifest_by_kind_name_prefix(manifests, "Job", "palaceoftruth-memory-smoke-")
     annotations = job["metadata"]["annotations"]
     assert annotations["helm.sh/hook"] == "post-install,post-upgrade"
-    assert annotations["helm.sh/hook-weight"] == "10"
+    # Distinct weight above the tenant RLS enforcement hook (weight 10). Equal
+    # weights would order alphabetically, letting a failed smoke hook block RLS.
+    assert annotations["helm.sh/hook-weight"] == "20"
+    rls_job = next(
+        manifest
+        for manifest in manifests
+        if manifest.get("kind") == "Job"
+        and manifest["metadata"]["name"].endswith("-tenant-rls-enforcement")
+    )
+    assert int(rls_job["metadata"]["annotations"]["helm.sh/hook-weight"]) < int(
+        annotations["helm.sh/hook-weight"]
+    )
     assert annotations["helm.sh/hook-delete-policy"] == "before-hook-creation,hook-succeeded"
     assert job["spec"]["activeDeadlineSeconds"] == 600
     args = job["spec"]["template"]["spec"]["containers"][0]["args"]
@@ -428,13 +439,27 @@ def test_sentinel_rollout_resets_peer_state_without_recycling_valkey_data_pods()
     sentinel = _deployment_by_name(manifests, "palaceoftruth-valkey-sentinel")
     sentinel_template = sentinel["spec"]["template"]
 
-    assert sentinel["spec"]["strategy"] == {"type": "Recreate"}
+    # Replace Sentinels ONE AT A TIME so a quorum always survives a coordinated
+    # upgrade; never surge a fourth identity (maxSurge=0).
+    assert sentinel["spec"]["strategy"] == {
+        "type": "RollingUpdate",
+        "rollingUpdate": {"maxUnavailable": 1, "maxSurge": 0},
+    }
     assert sentinel_template["metadata"]["labels"] == {
         "app": "palaceoftruth-valkey-sentinel",
         "app.kubernetes.io/name": "palaceoftruth",
         "app.kubernetes.io/instance": "palaceoftruth",
     }
-    assert set(sentinel_template["metadata"]["annotations"]) == {"checksum/valkey-sentinel-config"}
+    # Two annotations, both load-bearing:
+    #   checksum/valkey-sentinel-config  - rerolls on Sentinel runtime config change
+    #   checksum/valkey-data-fingerprint - rerolls when the DATA pods are replaced,
+    #     because Sentinel resolves the master to an IP only at container start and
+    #     never re-resolves. Without this, a chart upgrade that recreates the primary
+    #     leaves Sentinel monitoring a dead address and every app pod blocks.
+    assert set(sentinel_template["metadata"]["annotations"]) == {
+        "checksum/valkey-sentinel-config",
+        "checksum/valkey-data-fingerprint",
+    }
 
     readiness = sentinel_template["spec"]["containers"][0]["readinessProbe"]
     readiness_script = readiness["exec"]["command"][-1]
@@ -448,7 +473,9 @@ def test_sentinel_rollout_resets_peer_state_without_recycling_valkey_data_pods()
     # normal StatefulSet update strategies and receive no reset/failover command.
     for name in ("palaceoftruth-valkey-primary", "palaceoftruth-valkey-replica"):
         stateful_set = _manifest_by_kind_name(manifests, "StatefulSet", name)
-        assert "updateStrategy" not in stateful_set["spec"]
+        # The chart now declares the same strategy that Kubernetes previously
+        # supplied implicitly; the default lifecycle behavior is unchanged.
+        assert stateful_set["spec"]["updateStrategy"] == {"type": "RollingUpdate"}
 
     # Fail closed across every rendered workload command, including probes,
     # lifecycle hooks, init containers, and Helm hook Jobs.

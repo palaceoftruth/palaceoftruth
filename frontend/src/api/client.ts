@@ -29,6 +29,22 @@ import type {
   PalaceControlTower,
   PalaceRoomClusterReview,
   PalaceOverview,
+  CanonDigest,
+  CanonPage,
+  CanonPageListResponse,
+  CanonRevisionListResponse,
+  CanonSearchResponse,
+  CanonImportPlan,
+  CanonDriftList,
+  CanonDriftDetectResponse,
+  CanonConflictPair,
+  CanonSyncBinding,
+  CanonSyncWebhook,
+  CanonSyncRun,
+  CanonSyncRunDetail,
+  CanonSyncRunList,
+  CanonImportCommitResponse,
+  CanonWriteResponse,
   PalaceRetrieveResponse,
   PalaceRoomDetail,
   PalaceRunSummary,
@@ -95,6 +111,14 @@ function parseErrorMessage(status: number, text: string): string {
     const body = JSON.parse(text) as { detail?: unknown; error_description?: unknown };
     if (typeof body.detail === "string") {
       message = body.detail;
+    } else if (
+      body.detail !== null &&
+      typeof body.detail === "object" &&
+      typeof (body.detail as { message?: unknown }).message === "string"
+    ) {
+      // A structured refusal (a run already in flight, for one) carries its
+      // reason in `message`; showing raw JSON would bury the reason.
+      message = (body.detail as { message: string }).message;
     } else if (typeof body.error_description === "string") {
       message = body.error_description;
     }
@@ -432,6 +456,146 @@ export const api = {
     req<SourceSubscriptionEntryListResponse>(`/source-subscriptions/entries?${new URLSearchParams({ limit: String(limit) })}`),
 
   getPalaceOverview: () => req<PalaceOverview>("/palace"),
+
+  previewCanonImport: (files: File[]) => {
+    const form = new FormData();
+    for (const file of files) {
+      // webkitRelativePath keeps the folder shape, so the preview names the file
+      // the way the operator sees it, not just the basename.
+      form.append("files", file, file.webkitRelativePath || file.name);
+    }
+    return req<CanonImportPlan>("/canon/import/folder/preview", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  commitCanonImport: (
+    planId: string,
+    decisions: Record<string, string>,
+    files: File[],
+    publish = false,
+  ) => {
+    const form = new FormData();
+    form.append("plan_id", planId);
+    form.append("decisions", JSON.stringify(decisions));
+    form.append("publish", String(publish));
+    for (const file of files) {
+      form.append("files", file, file.webkitRelativePath || file.name);
+    }
+    return req<CanonImportCommitResponse>("/canon/import/folder/commit", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  getCanonDrift: (state?: string) =>
+    req<CanonDriftList>(`/canon/drift${state ? `?state=${encodeURIComponent(state)}` : ""}`),
+
+  detectCanonDrift: () =>
+    req<CanonDriftDetectResponse>("/canon/drift/detect", { method: "POST" }),
+
+  listCanonSyncRuns: (params: { sourceId?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.sourceId) query.set("source_id", params.sourceId);
+    if (params.limit) query.set("limit", String(params.limit));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return req<CanonSyncRunList>(`/canon/sync/runs${suffix}`);
+  },
+
+  getLatestCanonSyncRun: (sourceId: string) =>
+    req<CanonSyncRunDetail>(
+      `/canon/sync/runs/latest?source_id=${encodeURIComponent(sourceId)}`,
+    ),
+
+  getCanonSyncRun: (runId: string) =>
+    req<CanonSyncRunDetail>(`/canon/sync/runs/${encodeURIComponent(runId)}`),
+
+  listCanonSyncBindings: () => req<CanonSyncBinding[]>("/canon/sync/bindings"),
+
+  previewCanonConflict: (sourceId: string, path: string) =>
+    req<CanonConflictPair>(
+      `/canon/sync/conflicts/preview?source_id=${encodeURIComponent(sourceId)}&path=${encodeURIComponent(path)}`,
+    ),
+
+  acceptCanonConflictVersion: (body: { source_id: string; path: string }) =>
+    req<CanonPage>(`/canon/sync/conflicts/accept`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  createCanonSyncWebhook: (sourceId: string) =>
+    req<CanonSyncWebhook>(`/canon/sync/bindings/${encodeURIComponent(sourceId)}/webhook`, {
+      method: "POST",
+    }),
+
+  startCanonSyncRun: (sourceId: string) =>
+    req<CanonSyncRun>(`/canon/sync/bindings/${encodeURIComponent(sourceId)}/run`, {
+      method: "POST",
+    }),
+
+  // --- Canon -------------------------------------------------------------
+  // Read is open to any authorized principal. Write is refused by the API unless
+  // the caller is a human browser session, so these functions are used only from
+  // the UI and a refusal surfaces as an ApiError with the canon reason string.
+
+  listCanonPages: (params: {
+    section?: string;
+    status?: string;
+    room_id?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) => {
+    const query = new URLSearchParams();
+    if (params.section) query.set("section", params.section);
+    if (params.status) query.set("status", params.status);
+    if (params.room_id) query.set("room_id", params.room_id);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.size ? `?${query}` : "";
+    return req<CanonPageListResponse>(`/canon/pages${suffix}`);
+  },
+
+  getCanonPage: (slug: string) => req<CanonPage>(`/canon/pages/${encodeURIComponent(slug)}`),
+
+  createCanonPage: (body: Record<string, unknown>) =>
+    req<CanonWriteResponse>("/canon/pages", {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/json" },
+    }),
+
+  updateCanonPage: (slug: string, body: Record<string, unknown>) =>
+    req<CanonWriteResponse>(`/canon/pages/${encodeURIComponent(slug)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/json" },
+    }),
+
+  publishCanonPage: (slug: string) =>
+    req<CanonWriteResponse>(`/canon/pages/${encodeURIComponent(slug)}/publish`, { method: "POST" }),
+
+  ratifyCanonPage: (slug: string) =>
+    req<CanonWriteResponse>(`/canon/pages/${encodeURIComponent(slug)}/ratify`, { method: "POST" }),
+
+  archiveCanonPage: (slug: string) =>
+    req<CanonWriteResponse>(`/canon/pages/${encodeURIComponent(slug)}/archive`, { method: "POST" }),
+
+  listCanonRevisions: (slug: string, limit = 50, offset = 0) =>
+    req<CanonRevisionListResponse>(
+      `/canon/pages/${encodeURIComponent(slug)}/revisions?${new URLSearchParams({
+        limit: String(limit),
+        offset: String(offset),
+      })}`,
+    ),
+
+  getCanonDigest: () => req<CanonDigest>("/canon/digest"),
+
+  searchCanon: (q: string, limit?: number) => {
+    const query = new URLSearchParams({ q });
+    if (limit !== undefined) query.set("limit", String(limit));
+    return req<CanonSearchResponse>(`/canon/search?${query}`);
+  },
 
   getPalaceControlTower: () => req<PalaceControlTower>("/palace/control-tower"),
 

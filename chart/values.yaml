@@ -8,9 +8,9 @@ image:
   frontendRepository: palaceoftruth/palaceoftruth/frontend
   # Published releases set these to exact OCI manifest digests. Blank values
   # preserve tag-based local chart development only.
-  backendDigest: "sha256:be1856b228e04c91dd1a47884f84f631b68963f89120aabb6a1d22dd94d43074"
-  workerDigest: "sha256:04289c8f2f57dc77cc8bc734972eab5568720f727fdd33ffb80b334d8bfd9516"
-  frontendDigest: "sha256:916e1368f50a539072b97ddeb92c61e5bf13f3f0c32fb8ce7534462c87ebdd48"
+  backendDigest: "sha256:e8a356290cd4709c96d71fcfe2003d14955cbafb2f4ab846bec277984bb53d95"
+  workerDigest: "sha256:7c92e69de43bd279b3071c9868108865aa98851a6f5cf75a9945ae5aa44251b0"
+  frontendDigest: "sha256:3c50c6ae4d29486215c06fd70a7af66a31513a2065bc699e2ff2901775de3ff3"
   # Leave blank to default both app images to Chart.appVersion.
   # CI publishes a new chart with appVersion set to the immutable image SHA.
   tag: ""
@@ -31,19 +31,50 @@ config:
   redisSentinelStartupTimeoutSeconds: "180"
   redisSentinelStartupInitialBackoffSeconds: "1"
   redisSentinelStartupMaxBackoffSeconds: "10"
-  # Default OpenRouter model for all text-generation tasks (summarize, tag, chat, etc.).
-  openrouterDefaultModel: "minimax/minimax-m2.7"
+  # Text generation provider for every task (summarize, tag, chat, entity
+  # extraction, relationship classification). "refuseless" (default) sends the
+  # chain to llmBaseUrl with the refuseless credential. "openrouter" keeps the
+  # historical MiniMax-only OpenRouter route and its settings below.
+  llmProvider: refuseless
+  llmBaseUrl: "https://api.refuseless.com/v1"
+  llmDefaultModel: "deepseek-v4.1-flash-fast"
+  # Ordered fallback models for the refuseless provider.
+  llmFallbackModels: "minimax-m3.1-flash"
+  # Default OpenRouter model for all text-generation tasks. Only read when
+  # llmProvider=openrouter; kept so a deployment can switch back without a
+  # chart change.
+  openrouterDefaultModel: "minimax/minimax-m3"
   clientLlmAllowedModels: ""
   tenantLlmMaxConcurrentRequests: "2"
   tenantLlmDailyTokenLimit: "250000"
   # Ordered fallback models for OpenRouter when the default model is unavailable.
-  openrouterFallbackModels: "nvidia/nemotron-3-super-120b-a12b"
-  # Dedicated low-cost OpenRouter vision chain. The fallback is also routed
-  # through OpenRouter; OPENAI_API_KEY is never used for image analysis.
+  openrouterFallbackModels: "minimax/minimax-m2.7"
+  # Cloud vision is M3 ONLY; M2.7 is text-only, not a vision fallback.
   openrouterVisionModel: "minimax/minimax-m3"
-  openrouterVisionFallbackModels: "openai/gpt-4o-mini,openai/gpt-4.1-mini"
-  # Frozen relationship-classifier profile. Change only with a calibrated eval.
-  relationshipClassificationModel: "openai/gpt-4.1"
+
+  openrouterVisionFallbackModels: ""
+  # custom (default) uses ONLY these dedicated settings and no gateway or
+  # OpenRouter fallback. visionApiKey falls back to the refuseless key, so one
+  # secret covers text and vision.
+  visionProvider: custom
+  visionBaseUrl: "https://api.refuseless.com/v1"
+  visionModel: "deepseek-v4.1-flash-fast"
+  visionTimeoutSeconds: "60"
+  # Relationship classification is a single fail-closed call with no generic
+  # fallback. The refuseless default needs re-calibration against the frozen
+  # M3 profile before its labels are compared with stored results.
+  relationshipClassificationModel: "deepseek-v4.1-flash-fast"
+
+  # Vision route. "openrouter" (default) keeps the OpenRouter vision chain above.
+  # "gateway" routes image analysis to the self-hosted OpenAI-compatible gateway
+  # (llmGatewayUrl / externalSecrets.llmGatewayTokenProperty) with a dedicated
+  # model. The gateway route never uses the OpenAI or OpenRouter credential and
+  # has no automatic paid fallback.
+
+  visionGatewayModel: "qwen-vl"
+  visionGatewayTimeoutSeconds: "60"
+  visionMaxImageBytes: "20971520"
+
   relationshipClassificationTemperature: "0.0"
   relationshipClassificationSeed: "1083"
   relationshipExtractionMinConfidence: "0.7"
@@ -132,10 +163,30 @@ config:
   retrievalHintReportEnabled: "false"
   retrievalHintReportLimit: "5"
   retrievalSecondStageRerankerEnabled: "false"
+  # "lexical-overlap" runs in-process. "jev" posts each candidate's title,
+  # summary, and chunk text to the TypeSafe API, so it additionally requires
+  # retrievalSecondStageRerankerAllowExternalContent=true and a
+  # TYPESAFE_API_KEY from externalSecrets.typesafeApiKeyProperty.
   retrievalSecondStageRerankerProvider: ""
   retrievalSecondStageRerankerCandidateLimit: "20"
+  # 150ms suits the in-process provider. "jev" issues one HTTPS request per
+  # candidate: measured at ~522ms median and ~679ms worst case for 20
+  # candidates. Use "1200" for jev and tune from the second_stage_reranker
+  # latency in the ranking trace.
   retrievalSecondStageRerankerTimeoutMs: "150"
   retrievalSecondStageRerankerMaxBonus: "0.08"
+  # Separate acknowledgement that reranking may send retrieved tenant content
+  # off-box. Enabling a reranker must not imply this by itself.
+  retrievalSecondStageRerankerAllowExternalContent: "false"
+  # TypeSafe System One (Jev). Inert unless a reranker selects the jev
+  # provider; TYPESAFE_API_KEY arrives through the app ExternalSecret.
+  typesafeBaseUrl: "https://api.typesafe.ai/v1"
+  typesafeModel: "jev-latest"
+  typesafeTimeoutSeconds: "2.0"
+  # Published TypeSafe limit is 1,200 requests/minute across the account. One
+  # rerank sends one request per candidate. Measured at 20 candidates:
+  # 8 -> ~640ms median, 12 -> ~522ms, 20 -> ~373ms.
+  typesafeMaxConcurrency: "12"
   # JSON list of deployment-owned delegated agent memory read policies.
   # Hermes orchestrator may read only the allowlisted specialist agent scopes.
   palaceoftruthDelegatedAgentMemoryReadPolicies: >-
@@ -257,8 +308,27 @@ externalSecrets:
   facebookOembedAccessTokenProperty: ""
   # Optional local embedding proxy bearer token property.
   embeddingLocalHttpApiKeyProperty: ""
+  # Refuseless text/vision API key property. When set, it is synced as
+  # REFUSELESS_API_KEY and also as LLM_API_KEY (and as VISION_API_KEY when no
+  # dedicated vision key property is set), so one item property serves both the
+  # text and vision routes. The property must exist on the resolved item: a
+  # missing property fails the whole ExternalSecret, not just this key.
+  refuselessApiKeyProperty: "refuseless-api-key"
+  # Optional secret-manager item for the refuseless key. Blank reads the
+  # property from appSecretItemId.
+  refuselessSecretItemId: ""
+  # Optional dedicated custom vision bearer secret. Blank adds no remote field.
+  visionApiKeyProperty: ""
   # Optional AssemblyAI API key property for hosted diarized transcription.
   assemblyaiApiKeyProperty: ""
+  # Optional TypeSafe (Jev) API key for the jev retrieval reranker. The key
+  # may live on its own secret-manager item; set typesafeSecretItemId to that
+  # item, or leave it blank to read the property from appSecretItemId.
+  # Leave typesafeApiKeyProperty blank unless the field really exists on the
+  # resolved item: a property that is not found fails the whole ExternalSecret,
+  # taking every other key in it down too, not just this one.
+  typesafeApiKeyProperty: ""
+  typesafeSecretItemId: ""
   # Optional bearer token property for the self-hosted llm-gateway. Required
   # when config.transcriptionProvider=local_whisperx.
   llmGatewayTokenProperty: ""
@@ -277,12 +347,15 @@ externalSecrets:
   credentialPepperProperty: ""
 
 # Used when externalSecrets.enabled=false — caller must pre-create these secrets.
-# existingSecret must contain: OPENAI_API_KEY, OPENROUTER_API_KEY, API_KEY,
-#   and DATABASE_URL (when postgres.enabled=false). It may also contain
+# existingSecret must contain: OPENAI_API_KEY, LLM_API_KEY (or the same value
+#   under REFUSELESS_API_KEY), API_KEY, and DATABASE_URL (when
+#   postgres.enabled=false). It may also contain OPENROUTER_API_KEY when
+#   config.llmProvider=openrouter, and REFUSELESS_API_KEY / VISION_API_KEY.
 #   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN for Palace S3 sync,
 #   GITHUB_PAT / PALACEOFTRUTH_SYNC_SOURCE_CREDENTIAL_KEY for Palace repo sync,
 #   FACEBOOK_OEMBED_ACCESS_TOKEN for no-JavaScript Facebook post capture,
 #   EMBEDDING_LOCAL_HTTP_API_KEY for authenticated local embedding proxies, and
+#   VISION_API_KEY for authenticated custom vision endpoints (optional), and
 #   ASSEMBLYAI_API_KEY when config.transcriptionProvider=assemblyai,
 #   LLM_GATEWAY_TOKEN when config.transcriptionProvider=local_whisperx, and
 #   FIRECRAWL_API_KEY when config.webpageScraperProvider=firecrawl-cloud or an
@@ -305,6 +378,12 @@ databaseTls:
 # CloudNative-PG cluster (requires CNPG operator)
 postgres:
   enabled: true
+  # Optional application-only DB host override (including migration/RLS hooks).
+  # Empty uses the CNPG app Secret host. Credentials, port and database still
+  # come from that original Secret; the declared CNPG Cluster is not changed.
+  # For a replacement server, also set databaseTls.caSecretName to its CA.
+  # Ignored when postgres.enabled=false (existingSecret DATABASE_URL is used).
+  applicationHost: ""
   # clusterName defaults to <fullname>-postgres when empty
   clusterName: ""
   instances: 1
@@ -483,12 +562,35 @@ valkey:
       interval: 30s
       labels: {}
 
+  # Update strategy for the Sentinel-mode primary and replica StatefulSets.
+  # RollingUpdate is the default and preserves the previous behavior. OnDelete
+  # renders on both data nodes so a staged maintenance window can replace the
+  # non-authoritative pod under separate approval; it does not delete pods by
+  # itself. Any other value fails rendering.
+  dataUpdateStrategy: RollingUpdate
+
   # Sentinel high-availability mode.
   # When enabled, replaces the single Deployment with a primary StatefulSet,
   # a replica StatefulSet, and 3 Sentinel pods. The app connects via Sentinel,
   # which transparently redirects clients to the current primary. A failing
   # primary is automatically replaced by the replica (failover in ~5 s).
   sentinel:
+
+    # Explicit initial-bootstrap for a genuinely NEW install. Default false so a
+    # recovery never blind-boots a writable master. Set true ONLY for the very
+    # first rollout onto a fresh, empty data volume.
+    initialBootstrap: false
+    # Bounded wait (seconds) for a quorum-consistent Sentinel answer at start.
+    bootstrapWaitSeconds: 20
+    # Workload kind for the Sentinel ensemble: 'deployment' (default, backward
+    # compatible) or 'statefulset' (opt-in, persists each Sentinel's conf on a
+    # PVC). Exactly one renders at a time, so two ensembles never coexist.
+    workload: deployment
+    persistence:
+      storageClassName: ""
+      size: 100Mi
+      whenDeleted: Retain
+      whenScaled: Retain
     enabled: false
     # Number of replica pods (1 is sufficient for HA; replicas also serve reads).
     replicas: 1
@@ -750,6 +852,8 @@ metrics:
   serviceAnnotations: {}
   serviceMonitor:
     # Enable in clusters with the Prometheus Operator ServiceMonitor CRD.
+    # Also appends each backend's own status.podIP to its effective TRUSTED_HOSTS
+    # so direct per-pod IPv4 scrapes pass host validation. Bearer auth is unchanged.
     enabled: false
     # Preserve application metric labels such as `endpoint`; otherwise the
     # Prometheus scrape target's endpoint label rewrites them to
@@ -959,3 +1063,5 @@ certificate:
 
 namespace:
   create: true
+# Chart-only republish: sentinel data-fingerprint annotation (see PR #644).
+# Republish 0.1.638 (sentinel data-fingerprint, PR #644).
