@@ -376,7 +376,7 @@ def test_validation_lanes_cover_full_backend_extension_browser_and_policy_checks
     assert any("npm test" in step.get("run", "") for step in jobs["extension"]["steps"])
     browser = jobs["browser"]
     assert browser["container"]["image"].startswith(
-        "mcr.microsoft.com/playwright:v1.59.1-noble@sha256:"
+        "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:"
     )
     assert not any(
         step.get("uses", "").startswith("actions/setup-node@")
