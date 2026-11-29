@@ -12,7 +12,7 @@ import {
   Search,
   Settings,
   Upload,
-  Youtube,
+  MonitorPlay,
 } from "lucide-react";
 
 export interface NavItem {
@@ -34,7 +34,7 @@ export const CAPTURE_NAV: NavItem[] = [
   { to: "/ingest", label: "Capture", shortLabel: "Capture", icon: Upload },
   { to: "/canon", label: "Canon", shortLabel: "Canon", icon: BookOpen },
   { to: "/saved-web", label: "Saved Web", shortLabel: "Saved Web", icon: Link2 },
-  { to: "/sources", label: "Sources", shortLabel: "Sources", icon: Youtube },
+  { to: "/sources", label: "Sources", shortLabel: "Sources", icon: MonitorPlay },
   { to: "/feeds", label: "Feeds", shortLabel: "Feeds", icon: Rss },
 ];
 

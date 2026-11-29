@@ -1,9 +1,9 @@
-import { Youtube, Globe, FileText, StickyNote, Image, HelpCircle } from "lucide-react";
+import { MonitorPlay, Globe, FileText, StickyNote, Image, HelpCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
-  youtube: Youtube,
-  media: Youtube,
+  youtube: MonitorPlay,
+  media: MonitorPlay,
   webpage: Globe,
   pdf: FileText,
   doc: FileText,
