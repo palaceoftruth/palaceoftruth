@@ -393,7 +393,7 @@ def test_validation_lanes_cover_full_backend_extension_browser_and_policy_checks
     )
     assert report_step["if"] == "${{ failure() }}"
     assert report_step["uses"] == (
-        "actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f"
+        "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
     )
     assert report_step["with"]["retention-days"] == "14"
 
