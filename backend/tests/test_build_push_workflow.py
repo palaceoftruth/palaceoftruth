@@ -12,7 +12,7 @@ ATTEST_IMAGE_ACTION_PATH = REPO_ROOT / ".github" / "actions" / "attest-image" / 
 TRUSTED_RUNNER = "palace-trusted-amd64"
 PR_RUNNER = "ubuntu-24.04"
 GH_SETUP_ACTION = "./.github/actions/setup-gh"
-CHECKOUT_ACTION = "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
+CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 COMMIT_PINNED_ACTION = re.compile(r"^[^./][^@]*@[0-9a-f]{40}$")
 OCI_PINNED_ACTION = re.compile(r"^docker://.+@sha256:[0-9a-f]{64}$")
 
@@ -393,7 +393,7 @@ def test_validation_lanes_cover_full_backend_extension_browser_and_policy_checks
     )
     assert report_step["if"] == "${{ failure() }}"
     assert report_step["uses"] == (
-        "actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f"
+        "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
     )
     assert report_step["with"]["retention-days"] == "14"
 
