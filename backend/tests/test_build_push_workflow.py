@@ -12,7 +12,7 @@ ATTEST_IMAGE_ACTION_PATH = REPO_ROOT / ".github" / "actions" / "attest-image" / 
 TRUSTED_RUNNER = "palace-trusted-amd64"
 PR_RUNNER = "ubuntu-24.04"
 GH_SETUP_ACTION = "./.github/actions/setup-gh"
-CHECKOUT_ACTION = "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
+CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 COMMIT_PINNED_ACTION = re.compile(r"^[^./][^@]*@[0-9a-f]{40}$")
 OCI_PINNED_ACTION = re.compile(r"^docker://.+@sha256:[0-9a-f]{64}$")
 
