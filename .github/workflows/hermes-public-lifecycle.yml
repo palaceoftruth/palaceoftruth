@@ -32,9 +32,9 @@ jobs:
         host:
           - b65cd56cfcdc33cbf6657326b5711a7c23cd1485
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Checkout official Hermes only
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: NousResearch/hermes-agent
           ref: ${{ matrix.host }}
@@ -74,7 +74,7 @@ jobs:
           .contract-venv/bin/python scripts/check_hermes_public_lifecycle.py --host official-host --receipt contract-evidence/strict-receipt.json
       - name: Keep exact contract evidence even on failure
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: hermes-contract-${{ matrix.host }}
           path: contract-evidence
