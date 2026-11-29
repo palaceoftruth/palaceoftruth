@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, Clock3, Eye, Pause, Play, Plus, RefreshCw, RotateCcw, Trash2, Youtube } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock3, Eye, Pause, Play, Plus, RefreshCw, RotateCcw, Trash2, MonitorPlay } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { SourceSubscription, SourceSubscriptionEntry, SourceSubscriptionPreview } from "../api/types";
 import PageHeader from "../components/PageHeader";
@@ -442,14 +442,14 @@ export default function Sources() {
       ) : null}
 
       <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <StatsCard label="Sources" value={sources.length} icon={Youtube} detail={`${activeCount} active`} />
+        <StatsCard label="Sources" value={sources.length} icon={MonitorPlay} detail={`${activeCount} active`} />
         <StatsCard label="Captured" value={capturedCount} icon={CheckCircle2} detail="Recent subscription entries" />
         <StatsCard label="Failed" value={failedCount} icon={AlertCircle} detail="Needs operator review" />
       </section>
 
       {sources.length === 0 ? (
         <StatePanel
-          icon={Youtube}
+          icon={MonitorPlay}
           title="No sources are connected yet."
           description="Add a YouTube channel to let Palace watch for new uploads as recurring source entries."
           variant="empty"

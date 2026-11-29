@@ -376,7 +376,7 @@ def test_validation_lanes_cover_full_backend_extension_browser_and_policy_checks
     assert any("npm test" in step.get("run", "") for step in jobs["extension"]["steps"])
     browser = jobs["browser"]
     assert browser["container"]["image"].startswith(
-        "mcr.microsoft.com/playwright:v1.59.1-noble@sha256:"
+        "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:"
     )
     assert not any(
         step.get("uses", "").startswith("actions/setup-node@")
@@ -481,7 +481,7 @@ def test_backend_dockerfile_uses_pinned_locked_image_targets() -> None:
     dockerfile = (REPO_ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
 
     assert "FROM python:3.12-slim@sha256:" in dockerfile
-    assert "FROM ghcr.io/astral-sh/uv:0.11.29@sha256:" in dockerfile
+    assert "FROM ghcr.io/astral-sh/uv:0.13.10@sha256:" in dockerfile
     assert "AS backend-ci" in dockerfile
     assert "AS backend-runtime" in dockerfile
     assert "AS app" in dockerfile
