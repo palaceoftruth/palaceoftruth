@@ -481,7 +481,7 @@ def test_backend_dockerfile_uses_pinned_locked_image_targets() -> None:
     dockerfile = (REPO_ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
 
     assert "FROM python:3.12-slim@sha256:" in dockerfile
-    assert "FROM ghcr.io/astral-sh/uv:0.11.29@sha256:" in dockerfile
+    assert "FROM ghcr.io/astral-sh/uv:0.13.10@sha256:" in dockerfile
     assert "AS backend-ci" in dockerfile
     assert "AS backend-runtime" in dockerfile
     assert "AS app" in dockerfile
