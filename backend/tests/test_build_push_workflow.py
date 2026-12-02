@@ -39,7 +39,10 @@ def _normalize_expression(value: str) -> str:
 
 
 def _expected_validation_runner(event_name: str, head_repository: str | None) -> str:
-    if event_name == "pull_request":
+    # Same-repository pull requests are our own branches and run on the
+    # trusted fleet. A pull request from a fork is unreviewed third-party
+    # code and stays on the GitHub-hosted runner.
+    if event_name == "pull_request" and head_repository != "palaceoftruth/palaceoftruth":
         return PR_RUNNER
     return TRUSTED_RUNNER
 
@@ -50,14 +53,18 @@ def test_validation_preserves_one_job_name_and_routes_by_pr_trust() -> None:
     validate = workflow["jobs"]["ci-gate"]
 
     assert _normalize_expression(classify["runs-on"]) == (
-        "${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || 'palace-trusted-amd64' }}"
+        "${{ (github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository) "
+        "&& 'palace-trusted-amd64' || 'ubuntu-24.04' }}"
     )
     assert _normalize_expression(validate["runs-on"]) == (
-        "${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || 'palace-trusted-amd64' }}"
+        "${{ (github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository) "
+        "&& 'palace-trusted-amd64' || 'ubuntu-24.04' }}"
     )
     assert validate["name"] == "validate"
     assert validate["if"] == "always()"
-    assert _expected_validation_runner("pull_request", "palaceoftruth/palaceoftruth") == PR_RUNNER
+    assert _expected_validation_runner("pull_request", "palaceoftruth/palaceoftruth") == TRUSTED_RUNNER
     assert _expected_validation_runner("pull_request", "contributor/palaceoftruth") == PR_RUNNER
     assert _expected_validation_runner("push", None) == TRUSTED_RUNNER
     assert _expected_validation_runner("workflow_dispatch", None) == TRUSTED_RUNNER

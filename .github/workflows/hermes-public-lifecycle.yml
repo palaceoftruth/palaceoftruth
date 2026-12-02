@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   official-host:
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'palace-trusted-amd64' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
