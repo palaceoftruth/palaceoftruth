@@ -194,10 +194,13 @@ def build_media_download_options(*, outtmpl: str) -> dict[str, Any]:
     max_bytes = _effective_media_artifact_limit()
     options: dict[str, Any] = {
         "format": "bestaudio/best",
-        # The default android_vr client returns Google Video URLs that reject
-        # this worker's requests with HTTP 403. web_embedded successfully
-        # downloads from the same worker without a PO token.
-        "extractor_args": {"youtube": {"player_client": ["web_embedded"]}},
+        # Do not pin a player client. `web_embedded` was pinned to avoid the
+        # HTTP 403 that android_vr returned, but YouTube stopped serving it
+        # formats: every media job failed with "Requested format is not
+        # available" while the default client returned 170 formats and
+        # downloaded the same video. yt-dlp's own client rotation is the
+        # supported default; pin one only with a check script result proving
+        # it still serves formats.
         "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}],
         "outtmpl": outtmpl,
         "quiet": True,

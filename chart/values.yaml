@@ -59,7 +59,7 @@ config:
   visionProvider: custom
   visionBaseUrl: "https://api.refuseless.com/v1"
   visionModel: "deepseek-v4.1-flash-fast"
-  visionTimeoutSeconds: "60"
+  visionTimeoutSeconds: "180"
   # Relationship classification is a single fail-closed call with no generic
   # fallback. The refuseless default needs re-calibration against the frozen
   # M3 profile before its labels are compared with stored results.
