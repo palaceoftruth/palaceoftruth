@@ -4,9 +4,10 @@ import logging
 import os
 import uuid
 from datetime import datetime, timezone
+from typing import Any, Collection, Sequence
 
 from arq.jobs import Job as ArqJob, JobStatus
-from sqlalchemy import select, text
+from sqlalchemy import bindparam, select, text
 
 from app.config import settings
 from app.database import async_session
@@ -15,6 +16,7 @@ from app.models.feed import Feed
 from app.models.item import Item
 from app.models.job import Job
 from app.pipelines.feed import FeedPipeline
+from app.services.job_attempts import create_job_attempt
 from app.workers.queues import DEFAULT_WORKER_QUEUE
 from app.workers.queues import (
     enqueue_palace_job,
@@ -67,6 +69,32 @@ _JOB_TYPE_TO_TASK = {
 _STALE_PROCESSING_MINUTES = max(35, settings.media_download_timeout_seconds // 60 + 5)
 _STALE_QUEUED_MINUTES = 30       # ARQ dropped the queue on worker restart
 _ACTIVE_ARQ_STATUSES = {JobStatus.queued, JobStatus.deferred, JobStatus.in_progress}
+
+# Nightly failed-job requeue. Bounded on age, attempts and batch so a
+# permanently broken source cannot loop forever.
+_FAILED_REQUEUE_JOB_TYPES = ("media", "video", "youtube", "webpage", "pdf", "doc", "image", "note")
+_FAILED_REQUEUE_WINDOW_DAYS = 7
+_FAILED_REQUEUE_MAX_ATTEMPTS = 3
+_FAILED_REQUEUE_BATCH = 25
+# Errors no retry can fix. Matched case-insensitively against the stored
+# message so a removed video is not re-downloaded every night.
+_PERMANENT_FAILURE_MARKERS = (
+    "video unavailable",
+    "private video",
+    "has been removed",
+    "account associated with this video has been terminated",
+    "not available in your country",
+    "unsupported vision image media type",
+    "no source url",
+    "source file no longer on disk",
+)
+
+
+def _is_permanent_failure(error_message: str | None) -> bool:
+    if not error_message:
+        return False
+    lowered = error_message.lower()
+    return any(marker in lowered for marker in _PERMANENT_FAILURE_MARKERS)
 
 
 async def _stale_job_is_requeueable(redis, job_id: str, *, queue_name: str = DEFAULT_WORKER_QUEUE) -> bool:
@@ -283,6 +311,148 @@ async def requeue_stale_jobs(ctx: dict) -> None:
                 ctx["redis"], task_name, _job_id=job_id, **queue_kwargs, **task_kwargs
             )
         logger.info("requeue_stale_jobs: requeued job %s (%s) → %s", job_id, row.job_type, task_name)
+
+
+async def requeue_failed_jobs(
+    arq_pool,
+    *,
+    batch_size: int = _FAILED_REQUEUE_BATCH,
+    job_types: Sequence[str] = _FAILED_REQUEUE_JOB_TYPES,
+    max_attempts: int = _FAILED_REQUEUE_MAX_ATTEMPTS,
+    window_days: int = _FAILED_REQUEUE_WINDOW_DAYS,
+    exclude_job_ids: Collection[uuid.UUID] | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Re-enqueue a bounded batch of failed jobs.
+
+    Used nightly by the scheduler and by ``scripts/backfill_failed_jobs.py``
+    for a controlled sweep. A job is skipped when its stored error is
+    permanent, when it has already been attempted ``max_attempts`` times, or
+    when it is older than ``window_days``. Those three bounds are what stop a
+    permanently broken source from being retried every night forever.
+    """
+    excluded = {str(job_id) for job_id in (exclude_job_ids or ())}
+    summary: dict[str, Any] = {
+        "considered": 0,
+        "queued": 0,
+        "queued_ids": [],
+        "skipped_permanent": 0,
+        "skipped_attempts": 0,
+        "skipped_excluded": 0,
+        "skipped_unrebuildable": 0,
+        "enqueue_failed": 0,
+    }
+
+    stmt = text(
+        """
+        SELECT j.id, j.job_type, j.tenant_id, j.payload, j.error_message,
+               i.source_url, i.raw_content,
+               (SELECT count(*) FROM job_attempts a WHERE a.job_id = j.id) AS attempt_count
+        FROM jobs j
+        LEFT JOIN items i ON i.id = j.item_id
+        WHERE j.status = 'failed'
+          AND j.job_type IN :job_types
+          AND COALESCE(j.completed_at, j.created_at)
+              > NOW() - make_interval(days => :window_days)
+        ORDER BY COALESCE(j.completed_at, j.created_at) ASC
+        LIMIT :limit
+        """
+    ).bindparams(bindparam("job_types", expanding=True))
+
+    async with system_async_session() as db:
+        result = await db.execute(
+            stmt,
+            {
+                "job_types": list(job_types),
+                "window_days": window_days,
+                # Headroom: permanent failures and exhausted jobs are skipped
+                # without counting against the batch.
+                "limit": max(batch_size * 4, batch_size),
+            },
+        )
+        rows = result.fetchall()
+
+    for row in rows:
+        if summary["queued"] >= batch_size:
+            break
+        summary["considered"] += 1
+
+        if str(row.id) in excluded:
+            summary["skipped_excluded"] += 1
+            continue
+        if _is_permanent_failure(row.error_message):
+            summary["skipped_permanent"] += 1
+            continue
+        if int(row.attempt_count or 0) >= max_attempts:
+            summary["skipped_attempts"] += 1
+            continue
+
+        task_name = _JOB_TYPE_TO_TASK.get(row.job_type)
+        if not task_name:
+            summary["skipped_unrebuildable"] += 1
+            continue
+
+        restored = load_retry_task_from_payload(
+            job_type=row.job_type,
+            job_id=row.id,
+            tenant_id=row.tenant_id,
+            payload=row.payload,
+            expected_task_name=task_name,
+        )
+        if restored is None:
+            # Without a stored payload the task cannot be rebuilt from the job
+            # row alone. Leave it failed rather than enqueue a job that will
+            # fail again for a different reason.
+            summary["skipped_unrebuildable"] += 1
+            continue
+
+        task_name, task_kwargs = restored
+        if row.job_type in ("media", "video", "youtube", "webpage"):
+            task_kwargs["url"] = row.source_url
+
+        if dry_run:
+            summary["queued"] += 1
+            summary["queued_ids"].append(str(row.id))
+            continue
+
+        async with system_async_session() as db:
+            job = await db.get(Job, row.id)
+            if job is None or job.status != "failed":
+                continue
+            job.status = "queued"
+            job.progress = 0
+            job.error_message = None
+            job.completed_at = None
+            if job.item_id:
+                item = await db.get(Item, job.item_id)
+                if item:
+                    item.status = "processing"
+            await create_job_attempt(
+                db,
+                job_id=job.id,
+                tenant_id=job.tenant_id,
+                trigger="nightly_requeue",
+            )
+            await db.commit()
+
+        try:
+            queue_kwargs = queue_kwargs_for_task(task_name)
+            await enqueue_worker_job(
+                arq_pool, task_name, _job_id=str(row.id), **queue_kwargs, **task_kwargs
+            )
+            summary["queued"] += 1
+            summary["queued_ids"].append(str(row.id))
+        except Exception as exc:  # noqa: BLE001 - one bad enqueue must not stop the batch
+            logger.exception("requeue_failed_jobs: enqueue failed for job %s: %s", row.id, exc)
+            summary["enqueue_failed"] += 1
+
+    return summary
+
+
+async def requeue_failed_jobs_task(ctx: dict) -> None:
+    """Nightly scheduler entry point."""
+    summary = await requeue_failed_jobs(ctx["redis"])
+    logger.info("requeue_failed_jobs: %s", summary)
 
 
 async def poll_all_feeds(ctx: dict) -> None:

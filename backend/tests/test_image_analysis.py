@@ -17,6 +17,40 @@ from app.services.image_analysis import (
 )
 
 
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [
+        ("source_to_target", "source_to_target"),
+        ("Source To Target", "source_to_target"),
+        ("left to right", "source_to_target"),
+        ("target_to_source", "target_to_source"),
+        ("points back", "target_to_source"),
+        ("bidirectional", "bidirectional"),
+        ("both ways", "bidirectional"),
+        ("divides (no arrow)", "undirected"),
+        ("no direction", "undirected"),
+        ("unclear", "unclear"),
+        ("ambiguous", "unclear"),
+        ("", "unclear"),
+        ("something else entirely", "unclear"),
+    ],
+)
+def test_relationship_direction_coerces_provider_wording(reported: str, expected: str) -> None:
+    """A provider's free-text direction must not reject the whole analysis.
+
+    Production returned "divides (no arrow)" from the gateway vision model,
+    which failed the literal check and discarded the summary, visible text and
+    every other field with it.
+    """
+    relationship = VisionRelationship(source="A", target="B", direction=reported)  # type: ignore[arg-type]
+    assert relationship.direction == expected
+
+
+def test_relationship_direction_rejects_non_string() -> None:
+    with pytest.raises(Exception):
+        VisionRelationship(source="A", target="B", direction=None)  # type: ignore[arg-type]
+
+
 def _diagram_result() -> VisionAnalysisResult:
     return VisionAnalysisResult(
         analysis=VisionAnalysis(

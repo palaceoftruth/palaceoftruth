@@ -85,7 +85,12 @@ _GATEWAY_VISION_FIELD_CONTRACT = (
     "summary (string), image_type (string), visible_text (array of strings), "
     "objects (array of strings), entities (array of strings), "
     "relationships (array of objects, each with source, target, direction, label), "
-    "visual_details (array of strings), uncertainties (array of strings)."
+    "visual_details (array of strings), uncertainties (array of strings). "
+    "Each relationship direction must be exactly one of these five values: "
+    "source_to_target, target_to_source, bidirectional, undirected, unclear. "
+    "Use undirected when the relationship has no arrow. Never describe the arrow "
+    "in the direction field and never invent another value. "
+    "Do not return any key that is not listed."
 )
 
 

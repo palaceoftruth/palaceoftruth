@@ -32,6 +32,53 @@ class VisionRelationship(BaseModel):
     ]
     label: str | None = Field(default=None, max_length=_MAX_VALUE_LENGTH)
 
+    @field_validator("direction", mode="before")
+    @classmethod
+    def coerce_direction(cls, value: object) -> object:
+        """Map a provider's free-text direction onto the five legal values.
+
+        A vision model reliably reports what it sees but not always with our
+        vocabulary: "divides (no arrow)" and "left to right" both appeared in
+        production. Rejecting the whole analysis over the wording loses the
+        summary, the visible text, and every other field, so the wording is
+        mapped here instead and only genuinely unknown wording becomes
+        ``unclear``.
+        """
+        if not isinstance(value, str):
+            return value
+        normalized = " ".join(value.strip().lower().replace("-", " ").replace("_", " ").split())
+        if not normalized:
+            return "unclear"
+        legal = {
+            "source to target",
+            "target to source",
+            "bidirectional",
+            "undirected",
+            "unclear",
+        }
+        if normalized in legal:
+            return normalized.replace(" ", "_")
+        if any(token in normalized for token in ("bidirectional", "both ways", "mutual", "two way")):
+            return "bidirectional"
+        if any(
+            token in normalized
+            for token in ("no arrow", "no direction", "undirected", "none", "neither")
+        ):
+            return "undirected"
+        if any(token in normalized for token in ("unclear", "unknown", "ambiguous", "unsure")):
+            return "unclear"
+        if any(
+            token in normalized
+            for token in ("target to source", "backward", "reverse", "right to left", "points back")
+        ):
+            return "target_to_source"
+        if any(
+            token in normalized
+            for token in ("source to target", "forward", "left to right", "points to", "arrow")
+        ):
+            return "source_to_target"
+        return "unclear"
+
     @field_validator("label")
     @classmethod
     def empty_label_is_none(cls, value: str | None) -> str | None:
