@@ -17,7 +17,7 @@ from app.models.item import Item
 from app.models.job import Job
 from app.pipelines.feed import FeedPipeline
 from app.services.job_attempts import close_stale_active_attempts, create_job_attempt
-from app.workers.queues import DEFAULT_WORKER_QUEUE
+from app.workers.queues import DEFAULT_WORKER_QUEUE, MEDIA_TASK_NAMES
 from app.workers.queues import (
     enqueue_palace_job,
     enqueue_tenant_job,
@@ -340,6 +340,7 @@ async def requeue_failed_jobs(
         "skipped_attempts": 0,
         "skipped_excluded": 0,
         "skipped_unrebuildable": 0,
+        "skipped_active": 0,
         "enqueue_failed": 0,
     }
 
@@ -421,9 +422,21 @@ async def requeue_failed_jobs(
         # later run aborts on "already has an active attempt".
         try:
             queue_kwargs = queue_kwargs_for_task(task_name)
-            await enqueue_worker_job(
+            queue_name = queue_kwargs.get("_queue_name", DEFAULT_WORKER_QUEUE)
+            if not await _stale_job_is_requeueable(arq_pool, str(row.id), queue_name=queue_name):
+                # ARQ still owns this id, or holds a completed result for it.
+                # Enqueueing again would be a silent no-op.
+                summary["skipped_active"] += 1
+                continue
+            # Nothing live owns the id, so any surviving arq: keys are
+            # leftovers. They make enqueue_job return None without queueing,
+            # which is how a job can be marked 'queued' and never run.
+            await arq_pool.delete(f"arq:job:{row.id}", f"arq:result:{row.id}")
+            enqueued = await enqueue_worker_job(
                 arq_pool, task_name, _job_id=str(row.id), **queue_kwargs, **task_kwargs
             )
+            if enqueued is None and task_name not in MEDIA_TASK_NAMES:
+                raise RuntimeError(f"ARQ did not queue job {row.id}")
         except Exception as exc:  # noqa: BLE001 - one bad enqueue must not stop the batch
             logger.exception("requeue_failed_jobs: enqueue failed for job %s: %s", row.id, exc)
             summary["enqueue_failed"] += 1

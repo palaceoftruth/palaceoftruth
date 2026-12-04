@@ -113,6 +113,17 @@ def _failed_image_row():
     )
 
 
+class _FakePool:
+    """Stands in for ArqRedis: only the calls the requeue makes."""
+
+    def __init__(self):
+        self.deleted = []
+
+    async def delete(self, *keys):
+        self.deleted.extend(keys)
+        return len(keys)
+
+
 @pytest.mark.asyncio
 async def test_rejected_enqueue_leaves_the_job_failed(monkeypatch) -> None:
     """A rejected enqueue must not move the job to 'queued'.
@@ -129,18 +140,82 @@ async def test_rejected_enqueue_leaves_the_job_failed(monkeypatch) -> None:
     )
     monkeypatch.setattr(feed_tasks, "queue_kwargs_for_task", lambda _name: {})
 
+    async def _requeueable(*_args, **_kwargs):
+        return True
+
+    monkeypatch.setattr(feed_tasks, "_stale_job_is_requeueable", _requeueable)
+
     async def _reject(*_args, **_kwargs):
-        raise RuntimeError("duplicate job id")
+        raise RuntimeError("pool closed")
 
     monkeypatch.setattr(feed_tasks, "enqueue_worker_job", _reject)
 
-    summary = await feed_tasks.requeue_failed_jobs(object(), batch_size=1, job_types=["image"])
+    summary = await feed_tasks.requeue_failed_jobs(_FakePool(), batch_size=1, job_types=["image"])
 
     assert summary["queued"] == 0
     assert summary["queued_ids"] == []
     assert summary["enqueue_failed"] == 1
     # The row was never loaded or committed, so it stays 'failed' and retryable.
     assert session.get_calls == 0
+    assert session.commits == 0
+
+
+@pytest.mark.asyncio
+async def test_silent_no_op_enqueue_leaves_the_job_failed(monkeypatch) -> None:
+    """ARQ returns None for a duplicate id instead of raising.
+
+    Counting that as success is how a job ends up 'queued' with no work behind
+    it, so a None from a non-media task must be treated as a failure.
+    """
+    session = _FakeSession([_failed_image_row()])
+
+    monkeypatch.setattr(feed_tasks, "system_async_session", lambda: session)
+    monkeypatch.setattr(
+        feed_tasks, "load_retry_task_from_payload", lambda **_kwargs: ("process_image", {})
+    )
+    monkeypatch.setattr(feed_tasks, "queue_kwargs_for_task", lambda _name: {})
+
+    async def _requeueable(*_args, **_kwargs):
+        return True
+
+    async def _swallow(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(feed_tasks, "_stale_job_is_requeueable", _requeueable)
+    monkeypatch.setattr(feed_tasks, "enqueue_worker_job", _swallow)
+
+    summary = await feed_tasks.requeue_failed_jobs(_FakePool(), batch_size=1, job_types=["image"])
+
+    assert summary["queued"] == 0
+    assert summary["enqueue_failed"] == 1
+    assert session.get_calls == 0
+    assert session.commits == 0
+
+
+@pytest.mark.asyncio
+async def test_active_arq_job_is_skipped_without_touching_the_row(monkeypatch) -> None:
+    """A job ARQ still owns must not be enqueued twice."""
+    session = _FakeSession([_failed_image_row()])
+
+    monkeypatch.setattr(feed_tasks, "system_async_session", lambda: session)
+    monkeypatch.setattr(
+        feed_tasks, "load_retry_task_from_payload", lambda **_kwargs: ("process_image", {})
+    )
+    monkeypatch.setattr(feed_tasks, "queue_kwargs_for_task", lambda _name: {})
+
+    async def _not_requeueable(*_args, **_kwargs):
+        return False
+
+    async def _should_not_run(*_args, **_kwargs):
+        raise AssertionError("enqueue must not be attempted for an active job")
+
+    monkeypatch.setattr(feed_tasks, "_stale_job_is_requeueable", _not_requeueable)
+    monkeypatch.setattr(feed_tasks, "enqueue_worker_job", _should_not_run)
+
+    summary = await feed_tasks.requeue_failed_jobs(_FakePool(), batch_size=1, job_types=["image"])
+
+    assert summary["queued"] == 0
+    assert summary["skipped_active"] == 1
     assert session.commits == 0
 
 
@@ -172,24 +247,31 @@ async def test_accepted_enqueue_marks_the_job_queued(monkeypatch) -> None:
     async def _close(_db, *, job_id, **_kwargs):
         return 0
 
+    async def _requeueable(*_args, **_kwargs):
+        return True
+
     async def _accept(*_args, **_kwargs):
-        return None
+        return object()
 
     monkeypatch.setattr(feed_tasks, "system_async_session", lambda: session)
     monkeypatch.setattr(
         feed_tasks, "load_retry_task_from_payload", lambda **_kwargs: ("process_image", {})
     )
     monkeypatch.setattr(feed_tasks, "queue_kwargs_for_task", lambda _name: {})
+    monkeypatch.setattr(feed_tasks, "_stale_job_is_requeueable", _requeueable)
     monkeypatch.setattr(feed_tasks, "enqueue_worker_job", _accept)
     monkeypatch.setattr(feed_tasks, "create_job_attempt", _attempt)
     monkeypatch.setattr(feed_tasks, "close_stale_active_attempts", _close)
 
-    summary = await feed_tasks.requeue_failed_jobs(object(), batch_size=1, job_types=["image"])
+    pool = _FakePool()
+    summary = await feed_tasks.requeue_failed_jobs(pool, batch_size=1, job_types=["image"])
 
     assert summary["queued"] == 1
     assert summary["queued_ids"] == [str(row.id)]
     assert attempts and attempts[0][2] == "nightly_requeue"
     assert session.commits == 1
+    # Stale keys are cleared before the enqueue so it cannot be a silent no-op.
+    assert f"arq:job:{row.id}" in pool.deleted
 
 
 @pytest.mark.asyncio
