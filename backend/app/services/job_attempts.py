@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import Job, JobAttempt
@@ -75,6 +75,37 @@ async def create_job_attempt(
     db.add(attempt)
     await db.flush()
     return attempt
+
+
+async def close_stale_active_attempts(
+    db: AsyncSession,
+    *,
+    job_id: uuid.UUID,
+    error_summary: str = "closed before requeue",
+) -> int:
+    """Close attempts that no worker will ever finish.
+
+    A job in the ``failed`` state cannot legitimately own an active attempt.
+    Such a row is a leftover from a requeue whose enqueue was rejected after
+    the job row had already been committed as ``queued``. Leaving it open
+    makes ``create_job_attempt`` raise "already has an active attempt", which
+    aborts the whole batch and blocks the job from ever being retried.
+    """
+    result = await db.execute(
+        update(JobAttempt)
+        .where(
+            JobAttempt.job_id == job_id,
+            JobAttempt.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            JobAttempt.completed_at.is_(None),
+            JobAttempt.failed_at.is_(None),
+        )
+        .values(
+            status="failed",
+            failed_at=datetime.now(timezone.utc),
+            error_summary=sanitize_error_summary(error_summary),
+        )
+    )
+    return int(result.rowcount or 0)
 
 
 async def ensure_active_job_attempt(

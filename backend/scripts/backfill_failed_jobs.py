@@ -33,7 +33,7 @@ from typing import Any
 
 from sqlalchemy import bindparam, text
 
-from app.database import async_session
+from app.database import system_async_session
 from app.workers.feed_tasks import requeue_failed_jobs
 
 logger = logging.getLogger("backfill_failed_jobs")
@@ -74,7 +74,11 @@ async def _batch_states(job_ids: list[str]) -> dict[str, tuple[str, str | None]]
     stmt = text(
         "SELECT id, status, error_message FROM jobs WHERE id::text IN :ids"
     ).bindparams(bindparam("ids", expanding=True))
-    async with async_session() as db:
+    # system_async_session, not async_session: the tenant-scoped session has no
+    # tenant set here, so row-level security returns zero rows and every job id
+    # in the batch reads as "missing". That made every batch burn its full
+    # --drain-timeout and report completed=0 while the work actually ran.
+    async with system_async_session() as db:
         rows = (await db.execute(stmt, {"ids": job_ids})).fetchall()
     return {str(row.id): (row.status, row.error_message) for row in rows}
 
