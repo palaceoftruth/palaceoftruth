@@ -277,6 +277,10 @@ class BasePipeline:
         job = await self.db.get(Job, job_id)
         if not job:
             raise ValueError(f"Job {job_id} not found")
+        # Capture the item id before any commit or rollback expires the instance.
+        # Reading it later triggers a lazy refresh outside the greenlet, which
+        # raises MissingGreenlet instead of doing the IO.
+        job_item_id = job.item_id
 
         try:
             # --- Extract ---
@@ -295,7 +299,7 @@ class BasePipeline:
             existing_id = await self.db.scalar(
                 select(Item.id)
                 .where(Item.content_hash == content_hash)
-                .where(Item.id != job.item_id)
+                .where(Item.id != job_item_id)
                 .where(Item.tenant_id == tenant_id)
                 .where(Item.status != "failed")
                 .where(Item.status != "deleted")
@@ -305,7 +309,7 @@ class BasePipeline:
             if existing_id:
                 # Mark job as duplicate (not a failure — the content already exists)
                 await self.db.rollback()
-                item = await self.db.get(Item, job.item_id)
+                item = await self.db.get(Item, job_item_id)
                 if item:
                     item.status = "failed"
                 job = await self.db.get(Job, job_id)
@@ -375,9 +379,9 @@ class BasePipeline:
             await self._update_job(job, phase="enriched", progress=80)
 
             # --- Store item ---
-            item = await self.db.get(Item, job.item_id)
+            item = await self.db.get(Item, job_item_id)
             if not item:
-                raise ValueError(f"Item {job.item_id} not found for job {job_id}")
+                raise ValueError(f"Item {job_item_id} not found for job {job_id}")
 
             item.raw_content = raw_text
             item.content_chunks = chunks
@@ -426,8 +430,8 @@ class BasePipeline:
                     error_message="Worker cancelled the job before completion",
                     completed_at=datetime.now(timezone.utc),
                 )
-                if job.item_id:
-                    item = await self.db.get(Item, job.item_id)
+                if job_item_id:
+                    item = await self.db.get(Item, job_item_id)
                     if item and item.status == "processing":
                         item.status = "failed"
                         await self.db.commit()
@@ -466,8 +470,8 @@ class BasePipeline:
                     event_metadata=payload["pending_availability"],
                     completed_at=None,
                 )
-            if job and job.item_id:
-                item = await self.db.get(Item, job.item_id)
+            if job_item_id:
+                item = await self.db.get(Item, job_item_id)
                 if item and item.status == "processing":
                     item.metadata_ = {
                         **(item.metadata_ or {}),
@@ -499,8 +503,8 @@ class BasePipeline:
                     completed_at=datetime.now(timezone.utc),
                 )
             # Also mark item as failed
-            if job and job.item_id:
-                item = await self.db.get(Item, job.item_id)
+            if job_item_id:
+                item = await self.db.get(Item, job_item_id)
                 if item:
                     item.status = "failed"
                     await self.db.commit()
