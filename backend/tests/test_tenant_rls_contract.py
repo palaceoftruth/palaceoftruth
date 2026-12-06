@@ -82,6 +82,9 @@ def test_rls_inventory_matches_every_tenant_model() -> None:
         "canon_pages",  # 072_tenant_canon_pages
         "canon_page_revisions",  # 072_tenant_canon_pages
         "canon_digest_cache",  # 072_tenant_canon_pages
+        "tag_terms",  # 076_taxonomy_catalog
+        "tag_aliases",  # 076_taxonomy_catalog
+        "tenant_taxonomy_settings",  # 076_taxonomy_catalog
     }
 
     assert set(migration.TENANT_TABLES) == tenant_models - added_after_067

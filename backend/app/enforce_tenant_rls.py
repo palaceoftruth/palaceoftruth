@@ -34,6 +34,7 @@ TENANT_TABLES = (
     "source_chunks", "source_records", "source_resource_aliases", "source_resource_audit_snapshots",
     "source_resources", "source_subscription_entries", "source_subscriptions", "sync_runs",
     "sync_source_files", "sync_sources", "temporal_facts", "tenant_llm_daily_usage", "web_saves", "wings",
+    "tag_terms", "tag_aliases", "tenant_taxonomy_settings",
 )
 
 # Must equal the current Alembic head. The hook compares this to
@@ -41,7 +42,7 @@ TENANT_TABLES = (
 # hook and, with it, the whole Helm upgrade.
 # test_rls_inventory_matches_every_tenant_model pins this to the real head so
 # the mismatch is caught in CI rather than during a release.
-REQUIRED_ALEMBIC_REVISION = "075_canon_push_webhooks"
+REQUIRED_ALEMBIC_REVISION = "076_taxonomy_catalog"
 
 POLICY_SQL = """
     CREATE POLICY tenant_isolation ON {table}

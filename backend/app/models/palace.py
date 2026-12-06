@@ -733,6 +733,7 @@ class RoomMembership(Base):
     membership_kind: Mapped[str] = mapped_column(String(20), server_default="primary")
     source: Mapped[str] = mapped_column(String(20), server_default="auto")
     confidence: Mapped[float] = mapped_column(Float, server_default="1.0")
+    placement_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -1006,4 +1007,139 @@ class CandidateCurationArtifactEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         server_default=func.now(),
+    )
+
+
+class TagTerm(Base):
+    """One canonical vocabulary term for a tenant.
+
+    ``term_key`` is the join key stored in ``items.tags``. ``label`` is the
+    display form, so a rename never rewrites item rows. ``status`` plus
+    ``merged_into_id`` give deprecation and merge without deleting anything.
+    """
+
+    __tablename__ = "tag_terms"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
+    )
+    tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, server_default="tag")
+    term_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tag_terms.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "kind",
+            "term_key",
+            name="uq_tag_terms_tenant_kind_key",
+        ),
+        CheckConstraint(
+            "kind IN ('tag', 'category')",
+            name="ck_tag_terms_kind",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'deprecated', 'merged')",
+            name="ck_tag_terms_status",
+        ),
+        CheckConstraint(
+            "(status = 'merged') = (merged_into_id IS NOT NULL)",
+            name="ck_tag_terms_merge_shape",
+        ),
+        CheckConstraint(
+            "merged_into_id IS NULL OR merged_into_id <> id",
+            name="ck_tag_terms_merge_not_self",
+        ),
+        Index("ix_tag_terms_tenant_status", "tenant_id", "status"),
+    )
+
+
+class TagAlias(Base):
+    """A non-canonical spelling that resolves to one canonical term."""
+
+    __tablename__ = "tag_aliases"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
+    )
+    tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
+    term_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tag_terms.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    alias_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "alias_key",
+            name="uq_tag_aliases_tenant_alias",
+        ),
+        Index("ix_tag_aliases_tenant_term", "tenant_id", "term_id"),
+    )
+
+
+class TenantTaxonomySettings(Base):
+    """Per-tenant switch and thresholds for the controlled vocabulary.
+
+    Follows the ``memory_scope_profiles`` precedent: a tenant-keyed row read at
+    request time, not a process environment variable.
+    """
+
+    __tablename__ = "tenant_taxonomy_settings"
+
+    tenant_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    placement_confidence_threshold: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="0.6"
+    )
+    room_reuse_similarity_threshold: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="0.82"
+    )
+    inbox_room_stable_key: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="general:inbox"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+    __table_args__ = (
+        CheckConstraint(
+            "placement_confidence_threshold >= 0 AND placement_confidence_threshold <= 1",
+            name="ck_tenant_taxonomy_settings_confidence",
+        ),
+        CheckConstraint(
+            "room_reuse_similarity_threshold >= 0 AND room_reuse_similarity_threshold <= 1",
+            name="ck_tenant_taxonomy_settings_reuse",
+        ),
     )
