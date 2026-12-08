@@ -55,6 +55,44 @@ def test_inbox_stable_key_is_reserved_general_inbox() -> None:
     assert taxonomy.inbox_stable_key(wing_name="General", room_slug="inbox") == "general:inbox"
 
 
+@pytest.mark.parametrize(
+    ("wing", "room"),
+    [
+        ("General", "Inbox"),
+        ("AI & Agents", "Coding Agents"),
+        ("S&P 500", "Volatility"),
+        ("Infrastructure & Ops", "Kubernetes"),
+        ("Research & Reference", "Papers"),
+    ],
+)
+def test_inbox_stable_key_matches_room_inference(wing: str, room: str) -> None:
+    """A named key must equal the key the room inference would actually create.
+
+    Punctuation is dropped and tokens are capped, so a plain space-to-hyphen
+    replacement produces keys that match no room.
+    """
+    from typing import cast
+
+    from app.models.item import Item
+    from app.services.palace import _infer_room_stable_key
+
+    # The inference ignores its first argument; only the two names matter.
+    assert taxonomy.inbox_stable_key(wing_name=wing, room_slug=room) == _infer_room_stable_key(
+        cast(Item, None), wing, room
+    )
+
+
+def test_merged_into_fk_restricts_delete() -> None:
+    """Deleting a merge target must be refused by the FK, not by the check constraint.
+
+    ``ck_tag_terms_merge_shape`` requires ``merged_into_id`` to be non-null while
+    ``status = 'merged'``, so ``ON DELETE SET NULL`` would turn a delete into a
+    check violation. The FK must refuse the delete instead.
+    """
+    fk = next(iter(TagTerm.__table__.c["merged_into_id"].foreign_keys))
+    assert fk.ondelete == "RESTRICT"
+
+
 def test_tag_term_declares_merge_shape_constraints() -> None:
     table = TagTerm.__table__
     names = {constraint.name for constraint in table.constraints}
@@ -105,6 +143,7 @@ def test_migration_enables_forced_rls_and_has_a_real_downgrade() -> None:
     assert "FORCE ROW LEVEL SECURITY" in source
     assert "current_setting('app.tenant_id', true)" in source
     assert "tenant_erasure_states" in source
+    assert 'ondelete="RESTRICT"' in source
     assert "def downgrade" in source
     downgrade = source.split("def downgrade", 1)[1]
     assert "drop_column(\"room_memberships\"" in downgrade

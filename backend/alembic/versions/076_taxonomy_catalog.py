@@ -87,11 +87,16 @@ def upgrade() -> None:
         sa.Column("created_by", sa.Text(), nullable=True),
         sa.Column("created_at", postgresql.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")),
         sa.Column("updated_at", postgresql.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")),
+        # RESTRICT, not SET NULL: ck_tag_terms_merge_shape below requires
+        # merged_into_id to be non-null whenever status is 'merged', so nulling
+        # the child on delete would violate that check and fail the delete with a
+        # confusing constraint error. A term that others merged into is retired
+        # with status='deprecated', never deleted.
         sa.ForeignKeyConstraint(
             ["merged_into_id"],
             ["tag_terms.id"],
             name="fk_tag_terms_merged_into",
-            ondelete="SET NULL",
+            ondelete="RESTRICT",
         ),
         sa.UniqueConstraint(
             "tenant_id",

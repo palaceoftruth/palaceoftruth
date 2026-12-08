@@ -1032,7 +1032,10 @@ class TagTerm(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("tag_terms.id", ondelete="SET NULL"),
+        # RESTRICT keeps ck_tag_terms_merge_shape satisfiable: a merge target is
+        # deprecated, never deleted, because deleting it would null the child's
+        # merged_into_id while the child still carries status='merged'.
+        ForeignKey("tag_terms.id", ondelete="RESTRICT"),
         nullable=True,
     )
     created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
