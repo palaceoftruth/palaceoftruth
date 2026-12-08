@@ -174,7 +174,7 @@ async def test_authoritative_summary_skips_only_generic_summarization() -> None:
             return SimpleNamespace(model_dump=lambda: {"key_topics": ["API"]})
 
     pipeline = BasePipeline(db=None, embedder=None, llm=LLM())
-    summary, tags, categories, entities = await pipeline._run_enrichment(
+    summary, tags, categories, entities, _taxonomy = await pipeline._run_enrichment(
         "normalized diagram content",
         [],
         authoritative_summary="Factual vision summary",

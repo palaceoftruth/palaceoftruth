@@ -18,7 +18,12 @@ from app.services.embedder import EmbeddingRequestError, EmbeddingService
 from app.services.embedding_storage import embedding_record_for_profile
 from app.services.item_dates import apply_effective_date
 from app.services.job_progress import job_event_status_for_job_status, record_job_progress_event
-from app.services.llm import LLMService
+from app.services.llm import LLMService, coerce_tag_generation
+from app.services.tag_vocabulary import (
+    VOCABULARY_SQL_LIMIT,
+    load_vocabulary,
+    taxonomy_record,
+)
 from app.pipelines.base import stable_merge_tags
 from app.utils.hash import compute_content_hash
 
@@ -171,23 +176,38 @@ async def process_prebuilt_item(
 
         if enable_ai_enrichment:
             text_preview = item.raw_content[:4000]
+            vocabulary = await load_vocabulary(db, tenant_id)
             vocab_result = await db.execute(
                 sa_text(
                     "SELECT DISTINCT unnest(tags) AS tag FROM items"
                     " WHERE status='ready' AND tenant_id=:tid AND cardinality(tags) > 0"
-                ).bindparams(tid=tenant_id)
+                    " LIMIT :tag_limit"
+                ).bindparams(tid=tenant_id, tag_limit=VOCABULARY_SQL_LIMIT)
             )
             existing_tags = [row.tag for row in vocab_result]
-            summary, (llm_tags, categories) = await asyncio.gather(
+            summary, tag_result = await asyncio.gather(
                 llm.summarize(text_preview),
-                llm.generate_tags(text_preview, existing_tags=existing_tags),
+                llm.generate_tags(
+                    text_preview,
+                    existing_tags=existing_tags,
+                    vocabulary=vocabulary,
+                ),
             )
+            tag_result = coerce_tag_generation(tag_result)
             if not item.summary:
                 item.summary = summary
+            # Shadow mode keeps the free tags on the item so ranking does not move
+            # until a human reads the comparison. Canonical mode writes the terms.
+            written_tags = tag_result.raw_tags if vocabulary.shadow else tag_result.tags
             if not item.tags:
-                item.tags = stable_merge_tags(llm_tags)
+                item.tags = stable_merge_tags(written_tags)
             if not item.categories:
-                item.categories = stable_merge_tags(categories)
+                item.categories = stable_merge_tags(tag_result.categories)
+            taxonomy_entry = taxonomy_record(
+                vocabulary, tag_result, free_tags=tag_result.raw_tags
+            )
+            if taxonomy_entry is not None:
+                item.metadata_ = {**(item.metadata_ or {}), "taxonomy": taxonomy_entry}
 
         item.content_chunks = chunks
         apply_effective_date(item)

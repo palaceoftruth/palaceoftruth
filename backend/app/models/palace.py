@@ -1118,6 +1118,9 @@ class TenantTaxonomySettings(Base):
 
     tenant_id: Mapped[str] = mapped_column(Text, primary_key=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    # When true, generation keeps the free tags on the item and records the
+    # constrained set beside them, so the comparison does not change ranking.
+    shadow_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     placement_confidence_threshold: Mapped[float] = mapped_column(
         Float, nullable=False, server_default="0.6"
     )

@@ -152,7 +152,7 @@ _REASONING_DISABLED = {"reasoning": {"enabled": False}}
 
 def test_strict_json_schema_requires_all_object_properties_and_rejects_extras() -> None:
     tag_schema = _strict_json_schema(TagExtraction.model_json_schema())
-    assert tag_schema["required"] == ["tags", "categories"]
+    assert tag_schema["required"] == ["tags", "categories", "confidence", "abstain"]
     assert tag_schema["additionalProperties"] is False
 
     action_schema = _strict_json_schema(BrowserActions.model_json_schema())
