@@ -85,6 +85,7 @@ def test_rls_inventory_matches_every_tenant_model() -> None:
         "tag_terms",  # 076_taxonomy_catalog
         "tag_aliases",  # 076_taxonomy_catalog
         "tenant_taxonomy_settings",  # 076_taxonomy_catalog
+        "taxonomy_backfill_runs",  # 078_taxonomy_backfill_runs
     }
 
     assert set(migration.TENANT_TABLES) == tenant_models - added_after_067
