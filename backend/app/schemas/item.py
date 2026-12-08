@@ -191,6 +191,31 @@ class ItemListResponse(BaseModel):
     next_cursor: str | None = None
 
 
+class ItemPlacement(BaseModel):
+    """An explicit Palace placement. A human decision beats every derived signal."""
+
+    wing: str | None = None
+    room: str | None = None
+
+    @field_validator("wing", "room")
+    @classmethod
+    def bounded_placement(cls, value: str | None, info):
+        if value is None:
+            return None
+        text = value.strip()
+        if not text:
+            return None
+        if len(text) > 120:
+            raise ValueError(f"{info.field_name} must be 120 characters or fewer")
+        return text
+
+    @model_validator(mode="after")
+    def at_least_one_part(self) -> "ItemPlacement":
+        if not self.wing and not self.room:
+            raise ValueError("placement needs a wing or a room")
+        return self
+
+
 class ItemUpdate(BaseModel):
     title: str | None = None
     tags: list[str] | None = None
@@ -199,6 +224,7 @@ class ItemUpdate(BaseModel):
     raw_content: str | None = None
     metadata: dict[str, Any] | None = None
     governance: ItemGovernance | None = None
+    placement: ItemPlacement | None = None
 
     @field_validator("tags", "categories")
     @classmethod
@@ -218,6 +244,7 @@ class ItemCreate(BaseModel):
     effective_date_source: str | None = None
     effective_date_quality: str | None = None
     skip_ai_enrichment: bool = False
+    placement: ItemPlacement | None = None
 
     @field_validator("tags")
     @classmethod

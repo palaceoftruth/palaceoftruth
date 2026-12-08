@@ -137,7 +137,7 @@ async def test_non_canon_item_is_still_routed(monkeypatch) -> None:
     )
     db = _RecordingDb()
 
-    async def fake_ensure_room(db_arg, *, tenant_id: str, wing_name: str, room_name: str):
+    async def fake_ensure_room(db_arg, *, tenant_id: str, wing_name: str, room_name: str, **_kwargs):
         return room
 
     monkeypatch.setattr(palace_service, "_ensure_room", fake_ensure_room)

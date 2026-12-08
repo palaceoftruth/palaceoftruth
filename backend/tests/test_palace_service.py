@@ -530,7 +530,7 @@ async def test_apply_room_routing_flushes_deleted_auto_membership_before_reinser
     )
     db = _RoomRoutingDb(existing_auto=[existing])
 
-    async def fake_ensure_room(db_arg, *, tenant_id: str, wing_name: str, room_name: str):
+    async def fake_ensure_room(db_arg, *, tenant_id: str, wing_name: str, room_name: str, **_kwargs):
         return room
 
     monkeypatch.setattr(palace_service, "_ensure_room", fake_ensure_room)

@@ -220,6 +220,9 @@ async def create_item(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
+    metadata = dict(body.metadata or {})
+    if body.placement is not None:
+        metadata["palace"] = body.placement.model_dump(exclude_none=True)
     item = Item(
         source_type=body.source_type,
         source_url=body.source_url,
@@ -227,7 +230,7 @@ async def create_item(
         raw_content=body.raw_content,
         summary=body.summary,
         tags=body.tags,
-        metadata_=body.metadata,
+        metadata_=metadata,
         effective_date=body.effective_date,
         effective_date_source=body.effective_date_source,
         effective_date_quality=body.effective_date_quality,
@@ -235,7 +238,7 @@ async def create_item(
         tenant_id=request.state.tenant_id,
     )
     if body.effective_date is None:
-        apply_effective_date(item, metadata=body.metadata)
+        apply_effective_date(item, metadata=metadata)
     db.add(item)
     await db.commit()
     await db.refresh(item)
@@ -469,6 +472,13 @@ async def update_item(
     if body.metadata is not None:
         row.metadata_ = {**row.metadata_, **body.metadata}
         apply_effective_date(row)
+    if body.placement is not None:
+        # An explicit placement is a human decision, so it must re-run routing.
+        row.metadata_ = {
+            **row.metadata_,
+            "palace": body.placement.model_dump(exclude_none=True),
+        }
+        palace_relevant_change = True
     if body.governance is not None:
         governance_payload = body.governance.model_dump(exclude_unset=True)
         actor_subject_id = get_auth_context(request).subject_id

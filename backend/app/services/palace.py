@@ -45,6 +45,7 @@ from app.models.palace import (
     SyncRun,
     SyncSource,
     SyncSourceFile,
+    TenantTaxonomySettings,
     Wing,
 )
 from app.schemas.palace import (
@@ -103,6 +104,12 @@ from app.services.diary_rollups import build_diary_rollup_summary
 from app.services.fact_registry import build_fact_registry_summary
 from app.services.canon import CANON_SYNC_PROBE_TIMEOUT_SECONDS
 from app.services.item_processing import process_prebuilt_item
+from app.services.taxonomy import (
+    DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD,
+    DEFAULT_ROOM_REUSE_SIMILARITY_THRESHOLD,
+    INBOX_ROOM_NAME,
+    INBOX_WING_NAME,
+)
 from app.services.retrieval_hints import (
     rebuild_room_retrieval_hints,
     report_retrieval_hint_candidates,
@@ -838,7 +845,11 @@ def _memory_entry_scope(item: Item) -> dict[str, Any]:
 def _explicit_palace_placement(item: Item) -> dict[str, Any]:
     metadata = _memory_entry_metadata(item)
     palace = metadata.get("palace") or metadata.get("placement")
-    return palace if isinstance(palace, dict) else {}
+    if isinstance(palace, dict):
+        return palace
+    # Placement set through the item API lands at the top level of metadata.
+    direct = (item.metadata_ or {}).get("palace")
+    return direct if isinstance(direct, dict) else {}
 
 
 def _tag_is_operational(tag: str) -> bool:
@@ -889,73 +900,135 @@ def _nist_publication_room(item: Item) -> str | None:
     return None
 
 
-def _infer_wing_name(item: Item) -> str:
-    placement = _explicit_palace_placement(item)
-    wing = str(placement.get("wing") or "").strip()
-    if wing:
-        return wing
+@dataclass(frozen=True)
+class PlacementDecision:
+    """Where an item belongs, how sure the router is, and why.
 
-    if _nist_publication_room(item):
-        return "Security / Compliance"
+    The reason is stored on the membership row so a wrong room can be traced to
+    the signal that put it there instead of being argued about.
+    """
 
-    path_parts = [
-        part.lower()
-        for part in Path(str(item.metadata_.get("sync_relative_path", ""))).parts
-        if part not in {".", ""}
-    ]
-    tokens = set(path_parts)
-    for tag in _semantic_tags(item):
-        tokens.update(_tokenize(tag))
-    tokens.update(category.lower() for category in (item.categories or []))
-    tokens.update(_tokenize(item.title))
-    scope_type = str(_memory_entry_scope(item).get("type") or "")
-    if scope_type:
-        tokens.add(scope_type)
+    wing: str
+    room: str
+    confidence: float
+    reason: str
 
+    @property
+    def is_inbox(self) -> bool:
+        return self.reason.startswith("inbox") or self.reason.startswith("below-threshold")
+
+
+def _seed_wing_for(tokens: set[str]) -> str | None:
     for label, keywords in SEED_WING_RULES:
         if tokens & keywords:
             return " / ".join(part.capitalize() for part in label.split(" / "))
+    return None
 
-    if path_parts:
-        return _titleize_slug(slugify(path_parts[0]))
-    if item.categories:
-        return _titleize_slug(slugify(item.categories[0]))
-    semantic_tags = _semantic_tags(item)
+
+def _tag_room_name(semantic_tags: list[str], categories: list[str]) -> str | None:
     if semantic_tags:
         return _titleize_slug(slugify(semantic_tags[0]))
-    scope_room = _scope_fallback_room(item)
-    if scope_room:
-        return "Infra / Code / Agents"
-    return "General"
+    if categories:
+        return _titleize_slug(slugify(categories[0]))
+    return None
 
 
-def _infer_room_name(item: Item) -> str:
+def _decide_placement(
+    item: Item, *, threshold: float = DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD
+) -> PlacementDecision:
+    """Score one placement: explicit, sync path, canonical tag, scope, then Inbox.
+
+    A title never decides a room. The old fallback took the first three title
+    words, which made one room per note title. Below the threshold the item goes
+    to Inbox, where a miss costs recall on one item instead of creating a room
+    nobody will find again.
+    """
     placement = _explicit_palace_placement(item)
+    wing = str(placement.get("wing") or "").strip()
     room = str(placement.get("room") or "").strip()
-    if room:
-        return room
+    if wing or room:
+        return PlacementDecision(
+            wing=wing or INBOX_WING_NAME,
+            room=room or INBOX_ROOM_NAME,
+            confidence=1.0,
+            reason="explicit",
+        )
 
     nist_room = _nist_publication_room(item)
     if nist_room:
-        return nist_room
+        return _apply_threshold(
+            PlacementDecision("Security / Compliance", nist_room, 0.95, "nist"), threshold
+        )
 
     path_parts = [
         part
         for part in Path(str(item.metadata_.get("sync_relative_path", ""))).parts
         if part not in {".", ""}
     ]
-    if len(path_parts) >= 2:
-        return _titleize_slug(slugify(path_parts[1]))
     semantic_tags = _semantic_tags(item)
-    if semantic_tags:
-        return _titleize_slug(slugify(semantic_tags[0]))
-    if item.categories:
-        return _titleize_slug(slugify(item.categories[0]))
+    categories = [str(category).strip() for category in (item.categories or []) if str(category).strip()]
     scope_room = _scope_fallback_room(item)
+
+    tag_tokens: set[str] = set()
+    for tag in semantic_tags:
+        tag_tokens.update(_tokenize(tag))
+    tag_tokens.update(category.lower() for category in categories)
+    tag_wing = _seed_wing_for(tag_tokens)
+    tag_room = _tag_room_name(semantic_tags, categories)
+
+    if path_parts:
+        path_tokens = {part.lower() for part in path_parts}
+        path_wing = _seed_wing_for(path_tokens) or _titleize_slug(slugify(path_parts[0]))
+        path_room = (
+            _titleize_slug(slugify(path_parts[1])) if len(path_parts) >= 2 else None
+        )
+        return _apply_threshold(
+            PlacementDecision(
+                path_wing,
+                path_room or tag_room or scope_room or INBOX_ROOM_NAME,
+                0.9,
+                "sync-path",
+            ),
+            threshold,
+        )
+
+    if tag_wing or tag_room:
+        return _apply_threshold(
+            PlacementDecision(
+                tag_wing or INBOX_WING_NAME,
+                tag_room or scope_room or INBOX_ROOM_NAME,
+                0.75,
+                "canonical-tag",
+            ),
+            threshold,
+        )
+
     if scope_room:
-        return scope_room
-    title_tokens = [part.capitalize() for part in item.title.split()[:3]]
-    return " ".join(title_tokens) or "General"
+        return _apply_threshold(
+            PlacementDecision("Infra / Code / Agents", scope_room, 0.65, "scope"),
+            threshold,
+        )
+
+    return PlacementDecision(INBOX_WING_NAME, INBOX_ROOM_NAME, 0.0, "inbox")
+
+
+def _apply_threshold(decision: PlacementDecision, threshold: float) -> PlacementDecision:
+    if decision.confidence >= threshold:
+        return decision
+    return PlacementDecision(
+        INBOX_WING_NAME,
+        INBOX_ROOM_NAME,
+        decision.confidence,
+        f"below-threshold:{decision.reason}",
+    )
+
+
+def _infer_wing_name(item: Item) -> str:
+    return _decide_placement(item).wing
+
+
+def _infer_room_name(item: Item) -> str:
+    return _decide_placement(item).room
 
 
 def _infer_room_stable_key(item: Item, wing_name: str, room_name: str) -> str:
@@ -4961,7 +5034,37 @@ async def run_sync_run(
         return "failed", str(exc)
 
 
-async def _ensure_room(db: AsyncSession, *, tenant_id: str, wing_name: str, room_name: str) -> Room:
+async def _placement_settings(db: AsyncSession, tenant_id: str) -> tuple[float, float]:
+    """Read the tenant's placement and room-reuse thresholds, with safe defaults.
+
+    A tenant with no settings row gets the defaults, and so does a session that
+    cannot answer: routing must not stop because a threshold read failed.
+    """
+    defaults = (
+        DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD,
+        DEFAULT_ROOM_REUSE_SIMILARITY_THRESHOLD,
+    )
+    try:
+        settings = await db.get(TenantTaxonomySettings, tenant_id)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("placement settings unavailable for tenant %s: %s", tenant_id, exc)
+        return defaults
+    if settings is None:
+        return defaults
+    return (
+        float(settings.placement_confidence_threshold),
+        float(settings.room_reuse_similarity_threshold),
+    )
+
+
+async def _ensure_room(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    wing_name: str,
+    room_name: str,
+    reuse_threshold: float = DEFAULT_ROOM_REUSE_SIMILARITY_THRESHOLD,
+) -> Room:
     wing_slug = slugify(wing_name)
     wing = await db.scalar(
         select(Wing)
@@ -4982,6 +5085,14 @@ async def _ensure_room(db: AsyncSession, *, tenant_id: str, wing_name: str, room
         .limit(1)
     )
     if room is None:
+        room = await _reuse_similar_room(
+            db,
+            tenant_id=tenant_id,
+            wing=wing,
+            room_name=room_name,
+            threshold=reuse_threshold,
+        )
+    if room is None:
         room = Room(
             tenant_id=tenant_id,
             wing_id=wing.id,
@@ -4992,6 +5103,55 @@ async def _ensure_room(db: AsyncSession, *, tenant_id: str, wing_name: str, room
         db.add(room)
         await db.flush()
     return room
+
+
+async def _reuse_similar_room(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    wing: Wing,
+    room_name: str,
+    threshold: float,
+) -> Room | None:
+    """Reuse a near-duplicate room in the same wing instead of making another one.
+
+    The Inbox is never a reuse target: it is the deliberate landing place for
+    low-confidence items, and folding it into a topical room would hide them.
+    """
+    candidate = slugify(room_name)
+    if not candidate or candidate == slugify(INBOX_ROOM_NAME):
+        return None
+    siblings = list(
+        (
+            await db.execute(
+                select(Room).where(Room.tenant_id == tenant_id).where(Room.wing_id == wing.id)
+            )
+        ).scalars()
+    )
+    best: Room | None = None
+    best_ratio = 0.0
+    for sibling in siblings:
+        if sibling.slug == slugify(INBOX_ROOM_NAME):
+            continue
+        ratio = SequenceMatcher(None, candidate, sibling.slug).ratio()
+        if ratio > best_ratio:
+            best, best_ratio = sibling, ratio
+    if best is None or best_ratio < threshold:
+        return None
+    db.add(
+        PalaceRoomEvent(
+            tenant_id=tenant_id,
+            room_id=best.id,
+            event_type="room-reuse",
+            payload={
+                "candidate_slug": candidate,
+                "matched_slug": best.slug,
+                "ratio": round(best_ratio, 4),
+                "threshold": threshold,
+            },
+        )
+    )
+    return best
 
 
 def is_canon_item(item: Any) -> bool:
@@ -5060,9 +5220,15 @@ async def _apply_room_routing(
             await db.delete(membership)
         return affected_rooms
 
-    wing_name = _infer_wing_name(item)
-    room_name = _infer_room_name(item)
-    room = await _ensure_room(db, tenant_id=tenant_id, wing_name=wing_name, room_name=room_name)
+    placement_threshold, reuse_threshold = await _placement_settings(db, tenant_id)
+    decision = _decide_placement(item, threshold=placement_threshold)
+    room = await _ensure_room(
+        db,
+        tenant_id=tenant_id,
+        wing_name=decision.wing,
+        room_name=decision.room,
+        reuse_threshold=reuse_threshold,
+    )
     affected_rooms.add(room.id)
 
     auto_kind = "secondary" if pinned_primary and pinned_primary.room_id != room.id else "primary"
@@ -5073,7 +5239,8 @@ async def _apply_room_routing(
             item_id=item.id,
             source="auto",
             membership_kind=auto_kind,
-            confidence=0.85,
+            confidence=decision.confidence,
+            placement_reason=decision.reason,
         )
     )
     room.membership_generation = generation
