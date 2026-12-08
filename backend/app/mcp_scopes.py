@@ -127,6 +127,9 @@ MCP_OPERATION_SCOPES: dict[str, McpOperationScope] = {
     "search_items": "read",
     "list_tags": "read",
     "list_items": "read",
+    # The canonical vocabulary. Read-only on purpose: an agent must be able to
+    # match a term before tagging, and the vocabulary itself is human-owned.
+    "list_taxonomy": "read",
     # canon read tier: the digest, one page window, and page search. Canon has no
     # write tool by design, so nothing here maps to a write scope.
     "canon_digest": "read",
