@@ -30,6 +30,7 @@ from app.api import (
     search,
     source_subscriptions,
     system,
+    taxonomy,
     tags,
     web_saves,
 )
@@ -322,3 +323,4 @@ app.include_router(export.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(palace.router, prefix="/api/v1")
 app.include_router(canon.router, prefix="/api/v1")
+app.include_router(taxonomy.router, prefix="/api/v1")

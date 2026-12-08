@@ -1117,7 +1117,9 @@ CANON_HUMAN_AUTHOR_REASON = (
 )
 
 
-def require_human_author(*, error_code: str = "canon_human_author_only"):
+def require_human_author(
+    *, error_code: str = "canon_human_author_only", reason: str | None = None
+):
     """Refuse every non-human principal, whatever grants it carries.
 
     This runs BEFORE the capability dependency on purpose: an agent that also
@@ -1142,13 +1144,14 @@ def require_human_author(*, error_code: str = "canon_human_author_only"):
         # client can branch on it without parsing prose, and a human sees why.
         raise HTTPException(
             status_code=403,
-            detail={"error": error_code, "reason": CANON_HUMAN_AUTHOR_REASON},
+            detail={"error": error_code, "reason": reason or CANON_HUMAN_AUTHOR_REASON},
             headers=_bearer_auth_headers(request, error=error_code),
         )
 
     # Stable marker so a route-coverage test can prove every mutating canon
     # handler still carries this gate, without matching on a closure name.
     dependency.canon_human_author_gate = True  # type: ignore[attr-defined]
+    dependency.human_author_gate = True  # type: ignore[attr-defined]
     return dependency
 
 

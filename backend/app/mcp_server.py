@@ -1324,6 +1324,25 @@ class SecondBrainApiClient:
             params["status"] = status
         return await self._request_json("GET", "/api/v1/memory/jobs", params=params, required_scope="read")
 
+    async def list_taxonomy(
+        self,
+        *,
+        kind: str | None,
+        status: str | None,
+        limit: int,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if kind is not None:
+            params["kind"] = kind
+        if status is not None:
+            params["status"] = status
+        return await self._request_json(
+            "GET",
+            "/api/v1/taxonomy/terms",
+            params=params,
+            required_scope="read",
+        )
+
     async def get_graph(
         self,
         *,
@@ -2843,6 +2862,30 @@ async def list_memory_jobs(
             status=status,
             page=page,
             per_page=per_page,
+        ),
+    )
+
+
+@mcp.tool()
+async def list_taxonomy(
+    ctx: Context[ServerSession, SecondBrainMcpRuntime],
+    kind: str | None = None,
+    status: str | None = None,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Read the tenant's canonical vocabulary with aliases and merge targets.
+
+    Use this before tagging so a tag matches a term instead of inventing a near
+    duplicate. Read-only: the vocabulary is written by a human session only.
+    """
+    return await _run_mcp_operation(
+        ctx,
+        operation="list_taxonomy",
+        params=locals(),
+        call=lambda: _runtime(ctx).api.list_taxonomy(
+            kind=kind,
+            status=status,
+            limit=limit,
         ),
     )
 
