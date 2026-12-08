@@ -25,7 +25,7 @@ class FakeLlm:
     async def summarize(self, _text: str) -> str:
         return "summary"
 
-    async def generate_tags(self, _text: str, *, existing_tags: list[str]) -> tuple[list[str], list[str]]:
+    async def generate_tags(self, _text: str, *, existing_tags: list[str], **_kwargs) -> tuple[list[str], list[str]]:
         return (existing_tags or ["memory"], ["notes"])
 
 

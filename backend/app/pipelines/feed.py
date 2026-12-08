@@ -18,6 +18,7 @@ from app.services.embedder import EmbeddingService
 from app.services.embedding_storage import embedding_record_for_profile
 from app.services.item_dates import apply_effective_date
 from app.services.llm import LLMService
+from app.services.tag_vocabulary import VOCABULARY_SQL_LIMIT, load_vocabulary
 from app.utils.hash import compute_content_hash
 from sqlalchemy import text as sa_text
 
@@ -139,16 +140,18 @@ class FeedPipeline(BasePipeline):
         embeddings_data = await self.embedder.embed_texts(chunk_texts_list) if chunk_texts_list else []
 
         # Query existing tag vocabulary for reuse (vocabulary-aware tagging, scoped to tenant)
+        vocabulary = await load_vocabulary(self.db, tenant_id)
         vocab_result = await self.db.execute(
             sa_text(
                 "SELECT DISTINCT unnest(tags) AS tag FROM items"
                 " WHERE status='ready' AND tenant_id=:tid AND cardinality(tags) > 0"
-            ).bindparams(tid=tenant_id)
+                " LIMIT :tag_limit"
+            ).bindparams(tid=tenant_id, tag_limit=VOCABULARY_SQL_LIMIT)
         )
         existing_tags = [row.tag for row in vocab_result]
 
-        summary, llm_tags, categories, entities_dict = await self._run_enrichment(
-            article_text[:4000], existing_tags
+        summary, llm_tags, categories, entities_dict, taxonomy_entry = await self._run_enrichment(
+            article_text[:4000], existing_tags, vocabulary=vocabulary
         )
 
         # 5. Merge feed auto_tags with LLM tags in stable provenance order.
@@ -174,6 +177,8 @@ class FeedPipeline(BasePipeline):
         }
         if entities_dict:
             merged_metadata["entities"] = entities_dict
+        if taxonomy_entry is not None:
+            merged_metadata["taxonomy"] = taxonomy_entry
         item.metadata_ = merged_metadata
         apply_effective_date(item, metadata=merged_metadata)
         item.content_hash = content_hash

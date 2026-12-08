@@ -22,7 +22,9 @@ from app.services.bundle import run_restore_job
 from app.services.image_analysis import ImageAnalysisError
 from app.services.embedder import EmbeddingRequestError
 from app.services.item_processing import process_prebuilt_item
+from app.services.tag_vocabulary import VOCABULARY_SQL_LIMIT, load_vocabulary
 from app.services.job_progress import record_job_progress_event
+from app.services.llm import coerce_tag_generation
 from app.services.memory import (
     MEMORY_JOB_TYPE,
     STALE_MEMORY_PROCESSING_MINUTES,
@@ -557,10 +559,12 @@ async def backfill_missing_taxonomy(
             text(
                 "SELECT DISTINCT unnest(tags) AS tag FROM items"
                 " WHERE status='ready' AND tenant_id=:tenant_id AND cardinality(tags) > 0"
+                " LIMIT :tag_limit"
             ),
-            {"tenant_id": tenant_id},
+            {"tenant_id": tenant_id, "tag_limit": VOCABULARY_SQL_LIMIT},
         )
         existing_tags = [row.tag for row in vocab_result]
+        vocabulary = await load_vocabulary(db, tenant_id)
 
         for row in rows:
             item_id = row.id
@@ -574,10 +578,25 @@ async def backfill_missing_taxonomy(
                     report["skipped_count"] = int(report["skipped_count"]) + 1
                     continue
 
-                generated_tags, generated_categories = await ctx["llm"].generate_tags(
-                    item.raw_content[:4000],
-                    existing_tags=existing_tags,
+                tag_result = coerce_tag_generation(
+                    await ctx["llm"].generate_tags(
+                        item.raw_content[:4000],
+                        existing_tags=existing_tags,
+                        vocabulary=vocabulary,
+                    )
                 )
+                generated_tags, generated_categories = tag_result
+                if tag_result.unmapped:
+                    taxonomy_bucket = report.setdefault(
+                        "taxonomy", {"items_with_unmapped": 0, "unmapped_terms": 0}
+                    )
+                    assert isinstance(taxonomy_bucket, dict)
+                    taxonomy_bucket["items_with_unmapped"] = (
+                        int(taxonomy_bucket["items_with_unmapped"]) + 1
+                    )
+                    taxonomy_bucket["unmapped_terms"] = (
+                        int(taxonomy_bucket["unmapped_terms"]) + len(tag_result.unmapped)
+                    )
                 merged_tags = item.tags or stable_merge_tags(generated_tags)
                 merged_categories = item.categories or stable_merge_tags(generated_categories)
                 would_change = merged_tags != (item.tags or []) or merged_categories != (item.categories or [])

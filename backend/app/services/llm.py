@@ -3,7 +3,7 @@ import copy
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections.abc import AsyncIterator, Callable
 from typing import Any, Literal
 from types import SimpleNamespace
@@ -37,6 +37,7 @@ from app.services.image_analysis import (
     VisionProviderMetadata,
     VisionUsage,
 )
+from app.services.tag_vocabulary import Vocabulary, constrain, render_hint
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +170,55 @@ class ExtractedEntities(BaseModel):
 class TagExtraction(BaseModel):
     tags: list[str] = Field(default_factory=list)
     categories: list[str] = Field(default_factory=list)
+    confidence: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="How well the chosen tags describe the text, from 0 to 1.",
+    )
+    abstain: bool = Field(
+        default=False,
+        description="True when no term from the provided list fits the text.",
+    )
+
+
+@dataclass
+class TagGeneration:
+    """The result of one tagging call.
+
+    Iterates as ``(tags, categories)`` so existing callers keep working, and
+    carries the evidence a review needs: what the model produced that the
+    vocabulary does not hold, and how confident it said it was.
+    """
+
+    tags: list[str]
+    categories: list[str]
+    unmapped: list[str] = field(default_factory=list)
+    mapped: list[str] = field(default_factory=list)
+    raw_tags: list[str] = field(default_factory=list)
+    confidence: float | None = None
+    abstained: bool = False
+    constrained: bool = False
+
+    def __iter__(self):
+        yield self.tags
+        yield self.categories
+
+
+def coerce_tag_generation(value: object) -> "TagGeneration":
+    """Accept either a ``TagGeneration`` or a legacy ``(tags, categories)`` pair.
+
+    Subclasses and tests replace ``generate_tags`` with a simple fake that returns
+    a pair. Wrapping here keeps that contract working while the real call carries
+    the extra evidence.
+    """
+    if isinstance(value, TagGeneration):
+        return value
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        tags = [str(term) for term in (value[0] or [])]
+        categories = [str(term) for term in (value[1] or [])]
+        return TagGeneration(tags=tags, categories=categories, raw_tags=list(tags))
+    return TagGeneration(tags=[], categories=[])
 
 
 class RelationshipClassification(BaseModel):
@@ -1465,31 +1515,52 @@ class LLMService:
         return await self._complete_vision_with_fallback(messages, route=route)
 
     async def generate_tags(
-        self, text: str, existing_tags: list[str] | None = None, model: str | None = None
-    ) -> tuple[list[str], list[str]]:
+        self,
+        text: str,
+        existing_tags: list[str] | None = None,
+        model: str | None = None,
+        vocabulary: "Vocabulary | None" = None,
+    ) -> TagGeneration:
         """Generate tags and categories from text.
 
-        Returns (tags, categories) where:
-        - tags: specific keywords/topics (5-10 items)
-        - categories: broad subject areas (2-4 items)
+        Returns ``TagGeneration``, which unpacks as ``(tags, categories)``.
+
+        When ``vocabulary`` is active the prompt enumerates the canonical terms
+        and the answer is constrained to them. Anything the model produces that
+        is off-list is returned in ``unmapped``, never silently dropped.
         """
+        active_vocabulary = (
+            vocabulary if vocabulary is not None and vocabulary.active else None
+        )
+        constrained = active_vocabulary is not None
+        hint = render_hint(active_vocabulary) if active_vocabulary is not None else ""
         existing_hint = (
             f" Existing tags for context: {', '.join(existing_tags)}." if existing_tags else ""
         )
+        if constrained:
+            system_content = (
+                "You are a tagging assistant for a knowledge base with a controlled vocabulary.\n"
+                f"Choose tags ONLY from this list of canonical terms:\n{hint}\n\n"
+                "Rules:\n"
+                "- Return 1 to 8 tags, copied exactly as written in the list.\n"
+                "- Do not invent a tag, pluralise one, or change its wording.\n"
+                "- If no listed term describes the text, set abstain to true and return an empty tags list.\n"
+                "- Set confidence from 0 to 1 for how well the chosen tags describe the text.\n"
+                "Respond ONLY with valid JSON in this exact format: "
+                '{"tags": ["term"], "categories": ["cat"], "confidence": 0.8, "abstain": false}'
+            )
+            user_content = f"Tag this text using the canonical list.{existing_hint}\n\n{text}"
+        else:
+            system_content = (
+                "You are a tagging assistant. Given text, extract specific tags (keywords/topics, 5-10) "
+                "and broad categories (subject areas, 2-4). "
+                "Respond ONLY with valid JSON in this exact format: "
+                '{"tags": ["tag1", "tag2"], "categories": ["cat1", "cat2"], "confidence": 0.8, "abstain": false}'
+            )
+            user_content = f"Extract tags and categories from this text.{existing_hint}\n\n{text}"
         messages = [
-            {
-                "role": "system",
-                "content": (
-                    "You are a tagging assistant. Given text, extract specific tags (keywords/topics, 5-10) "
-                    "and broad categories (subject areas, 2-4). "
-                    "Respond ONLY with valid JSON in this exact format: "
-                    '{"tags": ["tag1", "tag2"], "categories": ["cat1", "cat2"]}'
-                ),
-            },
-            {
-                "role": "user",
-                "content": f"Extract tags and categories from this text.{existing_hint}\n\n{text}",
-            },
+            {"role": "system", "content": system_content},
+            {"role": "user", "content": user_content},
         ]
         try:
             data = await self.complete_structured(
@@ -1499,13 +1570,30 @@ class LLMService:
                 model=model,
             )
             assert isinstance(data, TagExtraction)
-            return (
-                _normalize_terms(data.tags, limit=10),
-                _normalize_terms(data.categories, limit=4),
+            if active_vocabulary is not None:
+                result = constrain(data.tags, active_vocabulary, limit=10)
+                tags = [] if data.abstain else result.tags
+                return TagGeneration(
+                    tags=tags,
+                    categories=_normalize_terms(data.categories, limit=4),
+                    unmapped=result.unmapped,
+                    mapped=result.mapped,
+                    raw_tags=_normalize_terms(data.tags, limit=10),
+                    confidence=data.confidence,
+                    abstained=bool(data.abstain),
+                    constrained=True,
+                )
+            raw = _normalize_terms(data.tags, limit=10)
+            return TagGeneration(
+                tags=raw,
+                categories=_normalize_terms(data.categories, limit=4),
+                raw_tags=raw,
+                confidence=data.confidence,
+                abstained=bool(data.abstain),
             )
         except Exception as exc:
             logger.warning("Failed to parse LLM tag response: %s", exc)
-            return [], []
+            return TagGeneration(tags=[], categories=[], constrained=constrained)
 
     async def extract_entities(
         self, text: str, model: str | None = None

@@ -23,7 +23,13 @@ from app.services.job_attempts import (
     mark_job_attempt_started,
 )
 from app.services.item_dates import apply_effective_date
-from app.services.llm import LLMService
+from app.services.llm import LLMService, TagGeneration, coerce_tag_generation
+from app.services.tag_vocabulary import (
+    VOCABULARY_SQL_LIMIT,
+    Vocabulary,
+    load_vocabulary,
+    taxonomy_record,
+)
 from app.services.llm_admission import consume_tenant_token_budget, tenant_llm_slot
 from app.utils.hash import compute_content_hash
 
@@ -241,11 +247,13 @@ class BasePipeline:
         existing_tags: list[str],
         model: str | None = None,
         authoritative_summary: str | None = None,
-    ) -> tuple[str, list[str], list[str], dict]:
+        vocabulary: Vocabulary | None = None,
+    ) -> tuple[str, list[str], list[str], dict, dict | None]:
         """Run summarize, generate_tags, and extract_entities in parallel.
 
-        Returns (summary, tags, categories, entities_dict). Any individual failure
-        returns a safe default — the other results are unaffected.
+        Returns (summary, tags, categories, entities_dict, taxonomy_entry).
+        ``tags`` is already the set to write: the free tags in shadow mode, the
+        canonical terms otherwise. Any individual failure returns a safe default.
         Uses return_exceptions=True so a failed entity call does not kill the gather.
         """
         summary_call = (
@@ -255,14 +263,29 @@ class BasePipeline:
         )
         results = await asyncio.gather(
             summary_call,
-            self.llm.generate_tags(text_preview, existing_tags=existing_tags, model=model),
+            self.llm.generate_tags(
+                text_preview,
+                existing_tags=existing_tags,
+                model=model,
+                vocabulary=vocabulary,
+            ),
             self.llm.extract_entities(text_preview, model=model),
             return_exceptions=True,
         )
         summary = results[0] if not isinstance(results[0], BaseException) else ""
-        tag_result = results[1] if not isinstance(results[1], BaseException) else ([], [])
+        tag_result = (
+            coerce_tag_generation(results[1])
+            if not isinstance(results[1], BaseException)
+            else TagGeneration(tags=[], categories=[])
+        )
         entities_model = results[2] if not isinstance(results[2], BaseException) else None
-        tags, categories = tag_result
+        categories = tag_result.categories
+        tags = tag_result.raw_tags if vocabulary is not None and vocabulary.shadow else tag_result.tags
+        taxonomy_entry = (
+            taxonomy_record(vocabulary, tag_result, free_tags=tag_result.raw_tags)
+            if vocabulary is not None
+            else None
+        )
         entities_dict = entities_model.model_dump() if entities_model is not None else {}
         if isinstance(results[0], BaseException):
             logger.warning("Summarize failed during enrichment: %s", results[0])
@@ -270,7 +293,7 @@ class BasePipeline:
             logger.warning("generate_tags failed during enrichment: %s", results[1])
         if isinstance(results[2], BaseException):
             logger.warning("extract_entities failed during enrichment: %s", results[2])
-        return summary, tags, categories, entities_dict
+        return summary, tags, categories, entities_dict, taxonomy_entry
 
     async def process(self, job_id: uuid.UUID, tenant_id: str, model: str | None = None, **kwargs) -> uuid.UUID:
         """Full pipeline: extract → chunk → embed → enrich → store."""
@@ -351,13 +374,16 @@ class BasePipeline:
             tags: list[str] = []
             categories: list[str] = []
             entities_dict: dict = {}
+            taxonomy_entry: dict | None = None
             try:
                 text_preview = raw_text[:4000]
+                vocabulary = await load_vocabulary(self.db, tenant_id)
                 vocab_result = await self.db.execute(
                     sa_text(
                         "SELECT DISTINCT unnest(tags) AS tag FROM items"
                         " WHERE status='ready' AND tenant_id=:tid AND cardinality(tags) > 0"
-                    ).bindparams(tid=tenant_id)
+                        " LIMIT :tag_limit"
+                    ).bindparams(tid=tenant_id, tag_limit=VOCABULARY_SQL_LIMIT)
                 )
                 existing_tags = [row.tag for row in vocab_result]
                 # The provider calls below can take longer than the database's
@@ -367,11 +393,12 @@ class BasePipeline:
                 await self.db.commit()
                 await consume_tenant_token_budget(tenant_id, len(text_preview) // 4 + 12_288)
                 async with tenant_llm_slot(tenant_id):
-                    summary, tags, categories, entities_dict = await self._run_enrichment(
+                    summary, tags, categories, entities_dict, taxonomy_entry = await self._run_enrichment(
                         text_preview,
                         existing_tags,
                         model=model,
                         authoritative_summary=authoritative_summary,
+                        vocabulary=vocabulary,
                     )
             except Exception as enrich_exc:
                 logger.warning("AI enrichment failed for job %s (continuing without): %s", job_id, enrich_exc)
@@ -392,6 +419,8 @@ class BasePipeline:
             merged_metadata = {**(item.metadata_ or {}), **metadata}
             if entities_dict:
                 merged_metadata["entities"] = entities_dict
+            if taxonomy_entry is not None:
+                merged_metadata["taxonomy"] = taxonomy_entry
             item.metadata_ = merged_metadata
             promote_metadata_title(item, merged_metadata)
             apply_effective_date(item, metadata=merged_metadata)

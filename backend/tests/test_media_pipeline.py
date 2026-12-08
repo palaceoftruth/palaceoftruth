@@ -275,7 +275,7 @@ class FakeLlm:
     async def summarize(self, _text: str, model: str | None = None) -> str:
         return "summary"
 
-    async def generate_tags(self, _text: str, *, existing_tags: list[str], model: str | None = None):
+    async def generate_tags(self, _text: str, *, existing_tags: list[str], model: str | None = None, vocabulary=None):
         return ([], [])
 
     async def extract_entities(self, _text: str, model: str | None = None):
@@ -283,7 +283,7 @@ class FakeLlm:
 
 
 class TaxonomyFakeLlm(FakeLlm):
-    async def generate_tags(self, _text: str, *, existing_tags: list[str], model: str | None = None):
+    async def generate_tags(self, _text: str, *, existing_tags: list[str], model: str | None = None, vocabulary=None):
         return (["AI", "research", ""], ["Technology"])
 
 
@@ -1297,7 +1297,7 @@ async def test_base_pipeline_releases_vocab_transaction_before_llm_enrichment(mo
             vocab_transaction_states.append(session.vocab_transaction_open)
             return "summary"
 
-        async def generate_tags(self, _text: str, *, existing_tags: list[str], model: str | None = None):
+        async def generate_tags(self, _text: str, *, existing_tags: list[str], model: str | None = None, vocabulary=None):
             vocab_transaction_states.append(session.vocab_transaction_open)
             return ([], [])
 

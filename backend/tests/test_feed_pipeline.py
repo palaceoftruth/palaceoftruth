@@ -63,8 +63,8 @@ def patch_pipeline(monkeypatch):
         staticmethod(lambda _url: ("<html>updated</html>", "updated article", {})),
     )
 
-    async def _enrich(self, _text, _tags):
-        return "summary", [], [], {}
+    async def _enrich(self, _text, _tags, **_kwargs):
+        return "summary", [], [], {}, None
 
     monkeypatch.setattr(FeedPipeline, "_run_enrichment", _enrich)
 
