@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -1148,4 +1149,54 @@ class TenantTaxonomySettings(Base):
             "room_reuse_similarity_threshold >= 0 AND room_reuse_similarity_threshold <= 1",
             name="ck_tenant_taxonomy_settings_reuse",
         ),
+    )
+
+
+class TaxonomyBackfillRun(Base):
+    """One operator backfill: its cursor, its lease, and its counters.
+
+    The row is the resume point. A crashed run keeps its cursor, so the next
+    invocation continues instead of starting over and re-paying for the same
+    items, and the lease stops two operators running at once.
+    """
+
+    __tablename__ = "taxonomy_backfill_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
+    mode: Mapped[str] = mapped_column(Text, nullable=False)
+    dry_run: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="running")
+    cursor_updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    cursor_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    processed_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    changed_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    skipped_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    unmapped_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    estimated_input_tokens: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default="0"
+    )
+    estimated_cost_usd: Mapped[float] = mapped_column(
+        Numeric(12, 6), nullable=False, server_default="0"
+    )
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    options: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    report: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    __table_args__ = (
+        CheckConstraint("mode IN ('tags', 'placement', 'both')", name="ck_taxonomy_backfill_mode"),
+        CheckConstraint(
+            "status IN ('running', 'paused', 'completed', 'failed', 'cancelled')",
+            name="ck_taxonomy_backfill_status",
+        ),
+        Index("ix_taxonomy_backfill_runs_tenant_status", "tenant_id", "status"),
     )

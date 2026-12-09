@@ -1,5 +1,6 @@
 """ARQ task functions — one per ingestion pipeline type."""
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 
@@ -907,3 +908,88 @@ async def restore_bundle(ctx: dict, job_id: str, *, tenant_id: str | None = None
         tenant_id = await _durable_job_tenant(parsed_job_id)
     async with tenant_async_session(str(tenant_id)) as db:
         await run_restore_job(db, ctx["embedder"], parsed_job_id)
+
+
+async def taxonomy_backfill(
+    ctx: dict,
+    tenant_id: str,
+    *,
+    run_id: str | None = None,
+    mode: str = "tags",
+    limit: int = 500,
+    dry_run: bool = True,
+    action: str = "run",
+    batch_size: int = 25,
+    review_path: str | None = None,
+) -> dict:
+    """Drive one resumable taxonomy backfill. See services/taxonomy_backfill.py.
+
+    ``action`` is run, resume, pause or status. A run without ``run_id`` starts a
+    new one; a run with one continues it from its cursor.
+    """
+    from pathlib import Path as _Path
+
+    from app.services.taxonomy_backfill import (
+        BackfillOptions,
+        create_run,
+        get_run,
+        request_pause,
+        resume_run,
+        run_backfill,
+    )
+
+    owner = f"worker:{os.getpid()}"
+    async with tenant_async_session(tenant_id) as db:
+        if action == "pause":
+            if not run_id:
+                raise ValueError("pause needs a run_id")
+            await request_pause(db, uuid.UUID(run_id), tenant_id=tenant_id)
+            return {"action": "pause", "run_id": run_id}
+        if action == "status":
+            if not run_id:
+                raise ValueError("status needs a run_id")
+            run = await get_run(db, uuid.UUID(run_id), tenant_id=tenant_id)
+            return {
+                "action": "status",
+                "run_id": str(run.id),
+                "status": run.status,
+                "processed": run.processed_count,
+                "changed": run.changed_count,
+                "failed": run.failure_count,
+                "cursor_id": str(run.cursor_id) if run.cursor_id else None,
+            }
+
+        options = BackfillOptions(
+            mode=mode,
+            dry_run=dry_run,
+            limit=limit,
+            batch_size=batch_size,
+            review_path=_Path(review_path) if review_path else None,
+        )
+        if run_id:
+            run = await get_run(db, uuid.UUID(run_id), tenant_id=tenant_id)
+            if action == "resume":
+                await resume_run(db, run.id, tenant_id=tenant_id)
+        else:
+            run = await create_run(db, tenant_id=tenant_id, options=options)
+
+        report = await run_backfill(
+            db,
+            tenant_id=tenant_id,
+            run=run,
+            options=options,
+            llm=ctx["llm"],
+            owner=owner,
+        )
+
+    changed = report.get("changed_item_ids") or []
+    if changed and not dry_run and "redis" in ctx:
+        await enqueue_palace_job(
+            ctx["redis"],
+            "mark_items_dirty_and_schedule",
+            item_ids=changed,
+            tenant_id=tenant_id,
+            reason="taxonomy-backfill",
+        )
+    logger.info("taxonomy_backfill: %s", {k: v for k, v in report.items() if k != "changed_item_ids"})
+    return report
