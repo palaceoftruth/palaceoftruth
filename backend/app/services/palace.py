@@ -45,6 +45,8 @@ from app.models.palace import (
     SyncRun,
     SyncSource,
     SyncSourceFile,
+    TagAlias,
+    TagTerm,
     TenantTaxonomySettings,
     Wing,
 )
@@ -109,6 +111,7 @@ from app.services.taxonomy import (
     DEFAULT_ROOM_REUSE_SIMILARITY_THRESHOLD,
     INBOX_ROOM_NAME,
     INBOX_WING_NAME,
+    normalize_term_key,
 )
 from app.services.retrieval_hints import (
     rebuild_room_retrieval_hints,
@@ -933,15 +936,88 @@ def _tag_room_name(semantic_tags: list[str], categories: list[str]) -> str | Non
     return None
 
 
+def _catalog_room_for(
+    semantic_tags: list[str],
+    categories: list[str],
+    catalog: dict[str, tuple[str, str]],
+) -> tuple[str, str] | None:
+    """Return the catalog wing and room for the first term that places this item.
+
+    Terms are tried in the order the tagging step produced them. Aliases are
+    already in the map, resolved to the term they belong to.
+    """
+    for value in [*semantic_tags, *categories]:
+        key = normalize_term_key(str(value))
+        if not key:
+            continue
+        pair = catalog.get(key)
+        if pair is not None:
+            return pair
+    return None
+
+
+async def _load_placement_catalog(
+    db: AsyncSession, tenant_id: str
+) -> dict[str, tuple[str, str]]:
+    """Load every term and alias key that carries a catalog wing and room.
+
+    One query per index run, not per item. An alias resolves to its term's
+    placement, so an item tagged with an old spelling lands in the same room.
+    """
+    rows = (
+        await db.execute(
+            select(TagTerm.term_key, TagTerm.wing_name, TagTerm.room_name).where(
+                TagTerm.tenant_id == tenant_id,
+                TagTerm.wing_name.is_not(None),
+                TagTerm.room_name.is_not(None),
+            )
+        )
+    ).all()
+    catalog: dict[str, tuple[str, str]] = {}
+    if not rows:
+        return catalog
+
+    by_term: dict[str, tuple[str, str]] = {}
+    for term_key, wing, room in rows:
+        if not wing or not room:
+            continue
+        pair = (str(wing), str(room))
+        by_term[term_key] = pair
+        catalog[term_key] = pair
+
+    alias_rows = (
+        await db.execute(
+            select(TagAlias.alias_key, TagTerm.term_key)
+            .join(TagTerm, TagTerm.id == TagAlias.term_id)
+            .where(TagAlias.tenant_id == tenant_id)
+            .where(TagTerm.tenant_id == tenant_id)
+        )
+    ).all()
+    for alias_key, term_key in alias_rows:
+        pair = by_term.get(term_key)
+        if pair is not None:
+            catalog.setdefault(alias_key, pair)
+    return catalog
+
+
 def _decide_placement(
-    item: Item, *, threshold: float = DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD
+    item: Item,
+    *,
+    threshold: float = DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD,
+    catalog: dict[str, tuple[str, str]] | None = None,
 ) -> PlacementDecision:
-    """Score one placement: explicit, sync path, canonical tag, scope, then Inbox.
+    """Score one placement: explicit, sync path, catalog term, scope, then Inbox.
 
     A title never decides a room. The old fallback took the first three title
     words, which made one room per note title. Below the threshold the item goes
     to Inbox, where a miss costs recall on one item instead of creating a room
     nobody will find again.
+
+    ``catalog`` maps a normalized term key to the wing and room the vocabulary
+    assigns it. When it is supplied and no term matches, the item goes to Inbox:
+    a tag is not a room name, and copying one produced rooms called ``Ibm``,
+    ``Tlt`` and ``Tsla``. When it is omitted the legacy tag rule still applies,
+    for callers that score items without a database session.
     """
     placement = _explicit_palace_placement(item)
     wing = str(placement.get("wing") or "").strip()
@@ -989,6 +1065,21 @@ def _decide_placement(
                 0.9,
                 "sync-path",
             ),
+            threshold,
+        )
+
+    if catalog is not None:
+        pair = _catalog_room_for(semantic_tags, categories, catalog)
+        if pair is not None:
+            catalog_wing, catalog_room = pair
+            return _apply_threshold(
+                PlacementDecision(catalog_wing, catalog_room, 0.85, "catalog"),
+                threshold,
+            )
+        # A catalog is loaded and none of this item's terms places it. Never
+        # invent a room from a tag: that is how ``Ibm`` and ``Tlt`` happened.
+        return _apply_threshold(
+            PlacementDecision(INBOX_WING_NAME, INBOX_ROOM_NAME, 0.0, "no-catalog-match"),
             threshold,
         )
 
@@ -5175,6 +5266,7 @@ async def _apply_room_routing(
     tenant_id: str,
     item: Item,
     generation: int,
+    catalog: dict[str, tuple[str, str]] | None = None,
 ) -> set[uuid.UUID]:
     affected_rooms: set[uuid.UUID] = set()
     # Hard skip for canon. Returning an empty affected set keeps this item out
@@ -5221,7 +5313,7 @@ async def _apply_room_routing(
         return affected_rooms
 
     placement_threshold, reuse_threshold = await _placement_settings(db, tenant_id)
-    decision = _decide_placement(item, threshold=placement_threshold)
+    decision = _decide_placement(item, threshold=placement_threshold, catalog=catalog)
     room = await _ensure_room(
         db,
         tenant_id=tenant_id,
@@ -5581,6 +5673,9 @@ async def run_palace_run(db: AsyncSession, *, run_id: uuid.UUID) -> tuple[str, s
         affected_rooms: set[uuid.UUID] = set()
         processed_dirty_ids: list[uuid.UUID] = []
         routed_item_ids: set[uuid.UUID] = set()
+        # One catalog load per run. Placement resolves each item's terms against
+        # this map instead of copying the first tag into a room name.
+        placement_catalog = await _load_placement_catalog(db, run.tenant_id)
         for dirty, item in dirty_items:
             if dirty is not None:
                 processed_dirty_ids.append(dirty.id)
@@ -5592,6 +5687,7 @@ async def run_palace_run(db: AsyncSession, *, run_id: uuid.UUID) -> tuple[str, s
                 tenant_id=run.tenant_id,
                 item=item,
                 generation=run.requested_generation,
+                catalog=placement_catalog,
             )
 
         run.status = "snapshotting"

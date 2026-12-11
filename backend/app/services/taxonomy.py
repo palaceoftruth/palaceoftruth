@@ -119,6 +119,8 @@ class ImportEntry:
     action: str
     reason: str | None = None
     aliases: list[str] = field(default_factory=list)
+    wing: str = ""
+    room: str = ""
 
 
 @dataclass
@@ -145,6 +147,19 @@ class ImportResult:
 def _clean_label(label: str | None, fallback: str) -> str:
     text = (label or "").strip()
     return text or fallback
+
+
+def _catalog_pair(raw: dict) -> tuple[str, str]:
+    """Read the wing and room a term places into.
+
+    Both or neither. A term with only one half would create a room in a wing
+    that does not match it, which is worse than sending the item to the Inbox.
+    """
+    wing = str(raw.get("wing") or "").strip()
+    room = str(raw.get("room") or "").strip()
+    if bool(wing) != bool(room):
+        raise TaxonomyValidationError("wing and room must be given together or not at all")
+    return wing, room
 
 
 async def _term_by_id(db: AsyncSession, tenant_id: str, term_id: uuid.UUID) -> TagTerm:
@@ -239,6 +254,8 @@ async def create_term(
     term_key: str,
     label: str | None,
     created_by: str | None = None,
+    wing_name: str | None = None,
+    room_name: str | None = None,
 ) -> TagTerm:
     if kind not in TERM_KINDS:
         raise TaxonomyValidationError(f"kind must be one of {', '.join(TERM_KINDS)}")
@@ -265,6 +282,8 @@ async def create_term(
         label=_clean_label(label, key),
         status="active",
         created_by=created_by,
+        wing_name=(wing_name or None),
+        room_name=(room_name or None),
     )
     db.add(term)
     await db.flush()
@@ -383,6 +402,10 @@ def _canonical_payload(tenant_id: str, terms: list[dict]) -> str:
                 "term_key": key,
                 "label": _clean_label(entry.get("label"), key),
                 "kind": entry.get("kind") or "tag",
+                # The catalog pair is part of the plan identity: a payload that
+                # moves a term to a different room must not reuse a stale plan.
+                "wing": str(entry.get("wing") or "").strip(),
+                "room": str(entry.get("room") or "").strip(),
                 "aliases": sorted(
                     {normalize_term_key(str(a)) for a in entry.get("aliases") or [] if str(a).strip()}
                 ),
@@ -410,12 +433,15 @@ async def plan_import(db: AsyncSession, *, tenant_id: str, terms: list[dict]) ->
         if kind not in TERM_KINDS:
             raise TaxonomyValidationError(f"kind must be one of {', '.join(TERM_KINDS)}")
         label = _clean_label(raw.get("label"), key)
+        wing, room = _catalog_pair(raw)
         aliases = sorted(
             {normalize_term_key(str(a)) for a in raw.get("aliases") or [] if str(a).strip()}
         )
 
         if (kind, key) in seen:
-            entries.append(ImportEntry(key, label, "conflict", "duplicate key in payload", aliases))
+            entries.append(
+                ImportEntry(key, label, "conflict", "duplicate key in payload", aliases, wing, room)
+            )
             continue
         seen.add((kind, key))
 
@@ -424,9 +450,14 @@ async def plan_import(db: AsyncSession, *, tenant_id: str, terms: list[dict]) ->
             action, reason = "create", None
         elif existing.label != label:
             action, reason = "update", f"label {existing.label!r} -> {label!r}"
+        elif ((existing.wing_name or ""), (existing.room_name or "")) != (wing, room):
+            action, reason = (
+                "update",
+                f"placement {(existing.wing_name, existing.room_name)!r} -> {(wing, room)!r}",
+            )
         else:
             action, reason = "unchanged", None
-        entries.append(ImportEntry(key, label, action, reason, aliases))
+        entries.append(ImportEntry(key, label, action, reason, aliases, wing, room))
 
     return ImportPlan(plan_id=plan_id, entries=entries)
 
@@ -459,6 +490,8 @@ async def commit_import(
                 term_key=entry.term_key,
                 label=entry.label,
                 created_by=created_by,
+                wing_name=entry.wing,
+                room_name=entry.room,
             )
             action = "created"
         else:
@@ -467,6 +500,8 @@ async def commit_import(
                 results.append(ImportResult(entry.term_key, "conflict"))
                 continue
             existing.label = entry.label
+            existing.wing_name = entry.wing or None
+            existing.room_name = entry.room or None
             await db.flush()
             term = existing
             action = "updated"

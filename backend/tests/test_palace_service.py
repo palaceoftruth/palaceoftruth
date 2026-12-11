@@ -584,9 +584,14 @@ async def test_run_palace_run_routes_duplicate_dirty_rows_once(monkeypatch) -> N
 
     routed_items: list[uuid.UUID] = []
 
-    async def fake_apply_room_routing(db_arg, *, tenant_id: str, item, generation: int):
+    async def fake_apply_room_routing(
+        db_arg, *, tenant_id: str, item, generation: int, catalog=None
+    ):
         routed_items.append(item.id)
         return {room_id}
+
+    async def fake_load_placement_catalog(db_arg, tenant_id: str) -> dict:
+        return {}
 
     async def fake_rebuild_room_snapshot(
         db_arg,
@@ -616,6 +621,9 @@ async def test_run_palace_run_routes_duplicate_dirty_rows_once(monkeypatch) -> N
         return None
 
     monkeypatch.setattr(palace_service, "_apply_room_routing", fake_apply_room_routing)
+    monkeypatch.setattr(
+        palace_service, "_load_placement_catalog", fake_load_placement_catalog
+    )
     monkeypatch.setattr(palace_service, "_rebuild_room_snapshot", fake_rebuild_room_snapshot)
     monkeypatch.setattr(palace_service, "rebuild_room_retrieval_hints", fake_rebuild_room_retrieval_hints)
     monkeypatch.setattr(palace_service, "_rebuild_tunnels", fake_rebuild_tunnels)
