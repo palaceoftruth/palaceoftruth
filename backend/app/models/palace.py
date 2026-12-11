@@ -1205,3 +1205,39 @@ class TaxonomyBackfillRun(Base):
         ),
         Index("ix_taxonomy_backfill_runs_tenant_status", "tenant_id", "status"),
     )
+
+
+class PlacementProposal(Base):
+    """Where placement would put an item, recorded while shadow mode is on.
+
+    One row per item. A later decision replaces the row instead of appending,
+    because the row answers "where does this item belong now", not "what did
+    every run think". Turning shadow off and running the same rule writes the
+    membership; no promotion step is needed, and an approved proposal cannot go
+    stale while it waits for one.
+    """
+
+    __tablename__ = "placement_proposals"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("items.id", ondelete="CASCADE"), nullable=False
+    )
+    wing_name: Mapped[str] = mapped_column(Text, nullable=False)
+    room_name: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    placement_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    generation: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "item_id", name="uq_placement_proposals_item"),
+        Index("ix_placement_proposals_tenant_pair", "tenant_id", "wing_name", "room_name"),
+    )

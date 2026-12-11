@@ -522,3 +522,60 @@ async def commit_import(
                 skipped.append(alias_key)
         results.append(ImportResult(entry.term_key, action, added, skipped))
     return results
+
+
+async def placement_proposal_summary(
+    db: AsyncSession, *, tenant_id: str, limit: int = 50
+) -> dict:
+    """Count the shadowed placement decisions for a tenant.
+
+    The summary answers two questions: what the rule would do to the corpus, and
+    whether shadow is still on. Reading the switch here means a caller cannot
+    mistake an old proposal set for an active one after shadow was turned off.
+    """
+    from app.models.palace import PlacementProposal, TenantTaxonomySettings
+
+    settings = await db.get(TenantTaxonomySettings, tenant_id)
+    base = select(func.count()).select_from(PlacementProposal).where(
+        PlacementProposal.tenant_id == tenant_id
+    )
+    total = int(await db.scalar(base) or 0)
+
+    pairs = (
+        await db.execute(
+            select(
+                PlacementProposal.wing_name,
+                PlacementProposal.room_name,
+                func.count().label("item_count"),
+            )
+            .where(PlacementProposal.tenant_id == tenant_id)
+            .group_by(PlacementProposal.wing_name, PlacementProposal.room_name)
+            .order_by(func.count().desc())
+            .limit(limit)
+        )
+    ).all()
+
+    reasons = (
+        await db.execute(
+            select(PlacementProposal.placement_reason, func.count().label("item_count"))
+            .where(PlacementProposal.tenant_id == tenant_id)
+            .group_by(PlacementProposal.placement_reason)
+            .order_by(func.count().desc())
+            .limit(limit)
+        )
+    ).all()
+
+    latest = await db.scalar(
+        select(func.max(PlacementProposal.updated_at)).where(
+            PlacementProposal.tenant_id == tenant_id
+        )
+    )
+    return {
+        "total": total,
+        "shadow_mode": bool(settings.shadow_mode) if settings is not None else False,
+        "pairs": [
+            {"wing": w, "room": r, "item_count": int(n)} for w, r, n in pairs
+        ],
+        "reasons": [{"reason": r, "item_count": int(n)} for r, n in reasons],
+        "updated_at": latest,
+    }

@@ -28,7 +28,7 @@ TENANT_TABLES = (
     "item_relationships", "items", "job_attempts", "job_progress_events", "jobs", "mcp_clients",
     "mcp_oauth_access_tokens", "mcp_oauth_authorization_codes", "mcp_oauth_authorization_interactions",
     "mcp_oauth_delegated_grants", "mcp_oauth_refresh_token_families", "mcp_oauth_refresh_tokens",
-    "mcp_request_audit_events", "memory_entries", "memory_scope_profiles", "palace_dirty_items",
+    "mcp_request_audit_events", "memory_entries", "memory_scope_profiles", "palace_dirty_items", "placement_proposals",
     "palace_room_events", "palace_runs", "palace_tenant_state", "retrieval_hint_artifacts",
     "room_closet_artifacts", "room_memberships", "room_snapshots", "room_tunnels", "rooms",
     "source_chunks", "source_records", "source_resource_aliases", "source_resource_audit_snapshots",
@@ -42,7 +42,7 @@ TENANT_TABLES = (
 # hook and, with it, the whole Helm upgrade.
 # test_rls_inventory_matches_every_tenant_model pins this to the real head so
 # the mismatch is caught in CI rather than during a release.
-REQUIRED_ALEMBIC_REVISION = "079_tag_term_placement"
+REQUIRED_ALEMBIC_REVISION = "080_placement_proposals"
 
 POLICY_SQL = """
     CREATE POLICY tenant_isolation ON {table}

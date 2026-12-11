@@ -30,6 +30,7 @@ from app.schemas.taxonomy import (
     ImportPreviewIn,
     ImportResultOut,
     ImportTermIn,
+    PlacementProposalSummaryOut,
     TermCreateIn,
     TermListOut,
     TermMergeIn,
@@ -267,3 +268,24 @@ async def post_taxonomy_import_commit(
         applied=sum(1 for result in results if result.action in {"created", "updated"}),
         skipped=sum(1 for result in results if result.action in {"conflict", "unchanged"}),
     )
+
+
+@router.get(
+    "/placement-proposals",
+    response_model=PlacementProposalSummaryOut,
+    dependencies=_READ,
+)
+async def get_placement_proposals(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+) -> PlacementProposalSummaryOut:
+    """Show what a shadowed placement pass decided, without moving anything.
+
+    Read-only. The summary carries the shadow switch so a caller can tell an
+    active proposal set from one left behind after shadow was turned off.
+    """
+    data = await taxonomy.placement_proposal_summary(
+        db, tenant_id=request.state.tenant_id, limit=limit
+    )
+    return PlacementProposalSummaryOut(**data)
