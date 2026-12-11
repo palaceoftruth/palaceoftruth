@@ -33,7 +33,7 @@ from app.models.item import Item
 from app.models.palace import RoomMembership, TaxonomyBackfillRun, TenantTaxonomySettings
 from app.pipelines.base import stable_merge_tags
 from app.services.llm import coerce_tag_generation
-from app.services.palace import _decide_placement, _ensure_room
+from app.services.palace import _decide_placement, _ensure_room, _load_placement_catalog
 from app.services.tag_vocabulary import Vocabulary, load_vocabulary
 from app.services.taxonomy import DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD
 
@@ -324,6 +324,7 @@ async def process_batch(
     vocabulary: Vocabulary,
     existing_tags: list[str],
     placement_threshold: float,
+    catalog: dict[str, tuple[str, str]] | None = None,
 ) -> BatchResult:
     result = BatchResult()
     for row in rows:
@@ -348,7 +349,11 @@ async def process_batch(
                 )
             if options.writes_placement and getattr(row, "needs_placement", False):
                 changed |= await _backfill_placement(
-                    db, item=item, options=options, threshold=placement_threshold
+                    db,
+                    item=item,
+                    options=options,
+                    threshold=placement_threshold,
+                    catalog=catalog,
                 )
             if changed:
                 result.changed += 1
@@ -420,8 +425,9 @@ async def _backfill_placement(
     item: Item,
     options: BackfillOptions,
     threshold: float,
+    catalog: dict[str, tuple[str, str]] | None = None,
 ) -> bool:
-    decision = _decide_placement(item, threshold=threshold)
+    decision = _decide_placement(item, threshold=threshold, catalog=catalog)
     if options.dry_run:
         return True
     room = await _ensure_room(
@@ -467,6 +473,9 @@ async def run_backfill(
         else DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD
     )
     vocabulary = await load_vocabulary(db, tenant_id)
+    # Placement resolves terms through the catalog. Without this the backfill
+    # would still turn the first tag into a room name.
+    placement_catalog = await _load_placement_catalog(db, tenant_id)
     existing_tags = [
         row[0]
         for row in (
@@ -514,6 +523,7 @@ async def run_backfill(
                 vocabulary=vocabulary,
                 existing_tags=existing_tags,
                 placement_threshold=placement_threshold,
+                catalog=placement_catalog,
             )
             review_rows.extend(batch.unmapped)
             processed_this_call += batch.processed

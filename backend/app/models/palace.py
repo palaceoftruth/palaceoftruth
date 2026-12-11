@@ -1030,6 +1030,11 @@ class TagTerm(Base):
     kind: Mapped[str] = mapped_column(String(16), nullable=False, server_default="tag")
     term_key: Mapped[str] = mapped_column(String(160), nullable=False)
     label: Mapped[str] = mapped_column(Text, nullable=False)
+    # The catalog places an item through its terms. Without this pair the only
+    # option left to placement was copying the first tag into a room name,
+    # which produced rooms called ``Ibm`` and ``Tlt``.
+    wing_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    room_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

@@ -42,7 +42,7 @@ TENANT_TABLES = (
 # hook and, with it, the whole Helm upgrade.
 # test_rls_inventory_matches_every_tenant_model pins this to the real head so
 # the mismatch is caught in CI rather than during a release.
-REQUIRED_ALEMBIC_REVISION = "078_taxonomy_backfill_runs"
+REQUIRED_ALEMBIC_REVISION = "079_tag_term_placement"
 
 POLICY_SQL = """
     CREATE POLICY tenant_isolation ON {table}
