@@ -8,9 +8,9 @@ image:
   frontendRepository: palaceoftruth/palaceoftruth/frontend
   # Published releases set these to exact OCI manifest digests. Blank values
   # preserve tag-based local chart development only.
-  backendDigest: "sha256:e8a356290cd4709c96d71fcfe2003d14955cbafb2f4ab846bec277984bb53d95"
-  workerDigest: "sha256:7c92e69de43bd279b3071c9868108865aa98851a6f5cf75a9945ae5aa44251b0"
-  frontendDigest: "sha256:3c50c6ae4d29486215c06fd70a7af66a31513a2065bc699e2ff2901775de3ff3"
+  backendDigest: "sha256:0f40a57fd5d0cba501f73cf8364b3334e03d11d20e6ba2cafe23caecb426b1ce"
+  workerDigest: "sha256:493d31db983f5f5a826225d86fdda27ea73fd1d37dd8c79f20aeb6432af24239"
+  frontendDigest: "sha256:cc0887439465af705a714540c5576f281592de3148e2c4ed174721b6cd0125e0"
   # Leave blank to default both app images to Chart.appVersion.
   # CI publishes a new chart with appVersion set to the immutable image SHA.
   tag: ""
