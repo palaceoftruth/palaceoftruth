@@ -36,6 +36,7 @@ from app.models.palace import (
     PalaceRoomEvent,
     PalaceRun,
     PalaceTenantState,
+    PlacementProposal,
     RetrievalHintArtifact,
     Room,
     RoomClosetArtifact,
@@ -919,6 +920,60 @@ class PlacementDecision:
     @property
     def is_inbox(self) -> bool:
         return self.reason.startswith("inbox") or self.reason.startswith("below-threshold")
+
+
+@dataclass(frozen=True)
+class PlacementSettings:
+    """What the tenant row says about placement, with safe defaults applied.
+
+    ``shadow`` is the same switch tagging already honours. Placement read the
+    thresholds and ignored the switch, so a shadowed tenant still received real
+    membership writes. Carrying it here means every caller that can write a
+    membership has the value in hand.
+    """
+
+    confidence: float
+    reuse: float
+    shadow: bool
+
+
+async def _record_placement_proposal(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    item: Item,
+    decision: "PlacementDecision",
+    generation: int | None = None,
+) -> None:
+    """Store where placement would put this item, without moving it.
+
+    Upsert on (tenant, item): the row is the current answer for the item, so a
+    later decision replaces it rather than appending history nobody reads.
+    """
+    existing = await db.scalar(
+        select(PlacementProposal)
+        .where(PlacementProposal.tenant_id == tenant_id)
+        .where(PlacementProposal.item_id == item.id)
+        .limit(1)
+    )
+    if existing is None:
+        db.add(
+            PlacementProposal(
+                tenant_id=tenant_id,
+                item_id=item.id,
+                wing_name=decision.wing,
+                room_name=decision.room,
+                confidence=decision.confidence,
+                placement_reason=decision.reason,
+                generation=generation,
+            )
+        )
+        return
+    existing.wing_name = decision.wing
+    existing.room_name = decision.room
+    existing.confidence = decision.confidence
+    existing.placement_reason = decision.reason
+    existing.generation = generation
 
 
 def _seed_wing_for(tokens: set[str]) -> str | None:
@@ -5125,15 +5180,18 @@ async def run_sync_run(
         return "failed", str(exc)
 
 
-async def _placement_settings(db: AsyncSession, tenant_id: str) -> tuple[float, float]:
-    """Read the tenant's placement and room-reuse thresholds, with safe defaults.
+async def _placement_settings(db: AsyncSession, tenant_id: str) -> "PlacementSettings":
+    """Read the tenant's placement thresholds and the shadow switch.
 
     A tenant with no settings row gets the defaults, and so does a session that
-    cannot answer: routing must not stop because a threshold read failed.
+    cannot answer: routing must not stop because a settings read failed. Shadow
+    defaults to False only when there is no row at all; a tenant that opted in
+    carries the value on its row.
     """
-    defaults = (
+    defaults = PlacementSettings(
         DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD,
         DEFAULT_ROOM_REUSE_SIMILARITY_THRESHOLD,
+        False,
     )
     try:
         settings = await db.get(TenantTaxonomySettings, tenant_id)
@@ -5142,9 +5200,10 @@ async def _placement_settings(db: AsyncSession, tenant_id: str) -> tuple[float, 
         return defaults
     if settings is None:
         return defaults
-    return (
+    return PlacementSettings(
         float(settings.placement_confidence_threshold),
         float(settings.room_reuse_similarity_threshold),
+        bool(settings.shadow_mode),
     )
 
 
@@ -5274,6 +5333,9 @@ async def _apply_room_routing(
     # never bump a room generation and induce drift against itself.
     if is_canon_item(item):
         return affected_rooms
+
+    settings = await _placement_settings(db, tenant_id)
+
     existing_auto = (
         await db.execute(
             select(RoomMembership)
@@ -5282,12 +5344,6 @@ async def _apply_room_routing(
             .where(RoomMembership.source == "auto")
         )
     ).scalars().all()
-    for membership in existing_auto:
-        affected_rooms.add(membership.room_id)
-        await db.delete(membership)
-    if existing_auto:
-        # Persist removals before adding the replacement row with the same unique key.
-        await db.flush()
 
     pinned_primary = await db.scalar(
         select(RoomMembership)
@@ -5299,6 +5355,15 @@ async def _apply_room_routing(
     )
 
     if item.status != "ready" or not item.metadata_.get("sync_active", True):
+        # A shadowed tenant sees no membership change at all, including the
+        # removals an unpublish would otherwise make.
+        if settings.shadow:
+            return affected_rooms
+        for membership in existing_auto:
+            affected_rooms.add(membership.room_id)
+            await db.delete(membership)
+        if existing_auto:
+            await db.flush()
         pinned = (
             await db.execute(
                 select(RoomMembership)
@@ -5312,14 +5377,27 @@ async def _apply_room_routing(
             await db.delete(membership)
         return affected_rooms
 
-    placement_threshold, reuse_threshold = await _placement_settings(db, tenant_id)
-    decision = _decide_placement(item, threshold=placement_threshold, catalog=catalog)
+    decision = _decide_placement(item, threshold=settings.confidence, catalog=catalog)
+
+    if settings.shadow:
+        await _record_placement_proposal(
+            db, tenant_id=tenant_id, item=item, decision=decision, generation=generation
+        )
+        return affected_rooms
+
+    for membership in existing_auto:
+        affected_rooms.add(membership.room_id)
+        await db.delete(membership)
+    if existing_auto:
+        # Persist removals before adding the replacement row with the same unique key.
+        await db.flush()
+
     room = await _ensure_room(
         db,
         tenant_id=tenant_id,
         wing_name=decision.wing,
         room_name=decision.room,
-        reuse_threshold=reuse_threshold,
+        reuse_threshold=settings.reuse,
     )
     affected_rooms.add(room.id)
 

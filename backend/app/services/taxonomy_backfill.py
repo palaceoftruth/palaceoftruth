@@ -33,7 +33,12 @@ from app.models.item import Item
 from app.models.palace import RoomMembership, TaxonomyBackfillRun, TenantTaxonomySettings
 from app.pipelines.base import stable_merge_tags
 from app.services.llm import coerce_tag_generation
-from app.services.palace import _decide_placement, _ensure_room, _load_placement_catalog
+from app.services.palace import (
+    _decide_placement,
+    _ensure_room,
+    _load_placement_catalog,
+    _record_placement_proposal,
+)
 from app.services.tag_vocabulary import Vocabulary, load_vocabulary
 from app.services.taxonomy import DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD
 
@@ -325,6 +330,7 @@ async def process_batch(
     existing_tags: list[str],
     placement_threshold: float,
     catalog: dict[str, tuple[str, str]] | None = None,
+    shadow: bool = False,
 ) -> BatchResult:
     result = BatchResult()
     for row in rows:
@@ -354,6 +360,7 @@ async def process_batch(
                     options=options,
                     threshold=placement_threshold,
                     catalog=catalog,
+                    shadow=shadow,
                 )
             if changed:
                 result.changed += 1
@@ -426,9 +433,17 @@ async def _backfill_placement(
     options: BackfillOptions,
     threshold: float,
     catalog: dict[str, tuple[str, str]] | None = None,
+    shadow: bool = False,
 ) -> bool:
     decision = _decide_placement(item, threshold=threshold, catalog=catalog)
     if options.dry_run:
+        return True
+    if shadow:
+        # Shadow records the decision and stops. Writing the membership here was
+        # the gap that let a "shadow" tenant change what users see.
+        await _record_placement_proposal(
+            db, tenant_id=item.tenant_id, item=item, decision=decision
+        )
         return True
     room = await _ensure_room(
         db, tenant_id=item.tenant_id, wing_name=decision.wing, room_name=decision.room
@@ -472,6 +487,7 @@ async def run_backfill(
         if settings is not None
         else DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD
     )
+    placement_shadow = bool(settings.shadow_mode) if settings is not None else False
     vocabulary = await load_vocabulary(db, tenant_id)
     # Placement resolves terms through the catalog. Without this the backfill
     # would still turn the first tag into a room name.
@@ -524,6 +540,7 @@ async def run_backfill(
                 existing_tags=existing_tags,
                 placement_threshold=placement_threshold,
                 catalog=placement_catalog,
+                shadow=placement_shadow,
             )
             review_rows.extend(batch.unmapped)
             processed_this_call += batch.processed

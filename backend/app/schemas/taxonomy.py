@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -88,3 +89,24 @@ class ImportCommitOut(BaseModel):
     results: list[ImportResultOut]
     applied: int
     skipped: int
+
+
+class PlacementProposalPairOut(BaseModel):
+    wing: str
+    room: str
+    item_count: int
+
+
+class PlacementProposalReasonOut(BaseModel):
+    reason: str
+    item_count: int
+
+
+class PlacementProposalSummaryOut(BaseModel):
+    """What shadowed placement would do, and whether shadow is still on."""
+
+    total: int
+    shadow_mode: bool
+    pairs: list[PlacementProposalPairOut] = Field(default_factory=list)
+    reasons: list[PlacementProposalReasonOut] = Field(default_factory=list)
+    updated_at: datetime | None = None
