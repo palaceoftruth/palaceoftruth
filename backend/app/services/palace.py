@@ -997,6 +997,47 @@ def _is_date_segment(part: str) -> bool:
     return bool(_DATE_SEGMENT_RE.match(part.strip()))
 
 
+AGENT_WING_NAME = "AI & Agents"
+
+# Agents that write memory items. A tag like ``agent-architecture`` names a
+# topic, not a writer, and the tenant carries 159 distinct ``agent-*`` tags, so
+# the rule matches this list and nothing else. One room per tag would be the
+# room explosion in a new costume.
+AGENT_WRITERS = {
+    "barbara": "Barbara",
+    "clara": "Clara",
+    "codex": "Codex",
+    "coder": "Coder",
+    "eve": "Eve",
+    "iris": "Iris",
+    "karen": "Karen",
+    "lux": "Lux",
+    "mara": "Mara",
+    "rex": "Rex",
+    "server-mccoy": "Server McCoy",
+    "server-nebula": "Server Nebula",
+    "vera": "Vera",
+}
+
+
+def _provenance_placement(tags: list[str]) -> tuple[str, str] | None:
+    """Place an agent memory by the agent that wrote it.
+
+    Agent memories carry provenance tags, not subject tags: ``scope-agent`` and
+    ``agent-barbara``. On the tenant that is 24k items whose only signal is who
+    wrote them, so the writer is the placement. A subject catalog cannot place
+    them, and the Inbox alternative buries two thirds of the corpus in one room.
+    """
+    for tag in tags:
+        key = str(tag).strip().lower()
+        if not key.startswith("agent-"):
+            continue
+        room = AGENT_WRITERS.get(key[len("agent-") :])
+        if room:
+            return (AGENT_WING_NAME, room)
+    return None
+
+
 def _tag_room_name(semantic_tags: list[str], categories: list[str]) -> str | None:
     if semantic_tags:
         return _titleize_slug(slugify(semantic_tags[0]))
@@ -1157,6 +1198,12 @@ def _decide_placement(
             catalog_wing, catalog_room = pair
             return _apply_threshold(
                 PlacementDecision(catalog_wing, catalog_room, 0.85, "catalog"),
+                threshold,
+            )
+        provenance = _provenance_placement(getattr(item, "tags", None) or [])
+        if provenance is not None:
+            return _apply_threshold(
+                PlacementDecision(provenance[0], provenance[1], 0.8, "provenance-agent"),
                 threshold,
             )
         # A catalog is loaded and none of this item's terms places it. Never
