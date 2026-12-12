@@ -84,3 +84,49 @@ def test_catalog_placement_is_stable_across_repeat_calls() -> None:
     first = _decide_placement(item, catalog=CATALOG)
     second = _decide_placement(item, catalog=CATALOG)
     assert (first.wing, first.room) == (second.wing, second.room)
+
+def test_dated_sync_folder_collapses_to_one_daily_room():
+    """A dated folder is a place in time, not a room name.
+
+    Wake-up briefs, dream summaries and diaries arrive as 2026-12-11 folders.
+    Without this rule placement creates one room per day per wing: 51 rooms on
+    Andrew's tenant, growing by two every day.
+    """
+    decision = _decide_placement(
+        _item(tags=[], path="wake-up/2026-12-11/tenant-tenant.md"), threshold=0.75
+    )
+    assert decision.room == "Daily"
+    assert decision.wing == "Wake Up"
+    assert decision.reason == "sync-path-daily"
+    assert decision.confidence == 0.9
+
+
+def test_dated_sync_folder_keeps_its_wing_for_dreams():
+    decision = _decide_placement(
+        _item(tags=[], path="dreams/2026-12-10/agent-barbara-summary.md"), threshold=0.75
+    )
+    assert decision.room == "Daily"
+    assert decision.wing == "Dreams"
+
+
+def test_month_and_year_segments_also_collapse():
+    for path in ("diaries/2026-12/entry.md", "diaries/2026/entry.md"):
+        decision = _decide_placement(_item(tags=[], path=path), threshold=0.75)
+        assert decision.room == "Daily", path
+
+
+def test_a_named_sync_folder_is_still_its_own_room():
+    """Only date-shaped segments collapse; a real subject folder does not."""
+    decision = _decide_placement(
+        _item(tags=[], path="research/doc-sites/simon-willison.md"), threshold=0.75
+    )
+    assert decision.room != "Daily"
+    assert decision.reason == "sync-path"
+
+
+def test_a_path_starting_with_a_date_does_not_create_a_date_wing():
+    decision = _decide_placement(
+        _item(tags=[], path="2026-12-11/note.md"), threshold=0.75
+    )
+    assert decision.room == "Daily"
+    assert decision.wing == INBOX_WING_NAME

@@ -983,6 +983,20 @@ def _seed_wing_for(tokens: set[str]) -> str | None:
     return None
 
 
+DAILY_ROOM_NAME = "Daily"
+_DATE_SEGMENT_RE = re.compile(r"^\d{4}(-\d{2}){0,2}$")
+
+
+def _is_date_segment(part: str) -> bool:
+    """True for a folder that names a point in time, not a subject.
+
+    Matches the date-shaped keys the vocabulary cut drops: ``2026``, ``2026-12``
+    and ``2026-12-11``. A dated folder is where a machine files a daily artifact,
+    so it must not become a room name.
+    """
+    return bool(_DATE_SEGMENT_RE.match(part.strip()))
+
+
 def _tag_room_name(semantic_tags: list[str], categories: list[str]) -> str | None:
     if semantic_tags:
         return _titleize_slug(slugify(semantic_tags[0]))
@@ -1110,9 +1124,23 @@ def _decide_placement(
     if path_parts:
         path_tokens = {part.lower() for part in path_parts}
         path_wing = _seed_wing_for(path_tokens) or _titleize_slug(slugify(path_parts[0]))
-        path_room = (
-            _titleize_slug(slugify(path_parts[1])) if len(path_parts) >= 2 else None
-        )
+        second = path_parts[1] if len(path_parts) >= 2 else None
+        first_is_date = _is_date_segment(path_parts[0])
+        if first_is_date or (second is not None and _is_date_segment(second)):
+            # A dated folder is a place in time, not a subject. Wake-up briefs,
+            # dream summaries and diaries arrive as 2026-12-11 folders, and one
+            # room per day rebuilds the room explosion the catalog exists to stop.
+            # They collapse into one Daily room in the wing the path names. A path
+            # that starts with a date has no wing of its own, so it takes the wing
+            # its other parts suggest or falls to Inbox.
+            path_wing = _seed_wing_for(path_tokens) or (
+                INBOX_WING_NAME if first_is_date else _titleize_slug(slugify(path_parts[0]))
+            )
+            return _apply_threshold(
+                PlacementDecision(path_wing, DAILY_ROOM_NAME, 0.9, "sync-path-daily"),
+                threshold,
+            )
+        path_room = _titleize_slug(slugify(second)) if second else None
         return _apply_threshold(
             PlacementDecision(
                 path_wing,
