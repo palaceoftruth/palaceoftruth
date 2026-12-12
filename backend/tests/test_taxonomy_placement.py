@@ -130,3 +130,39 @@ def test_a_path_starting_with_a_date_does_not_create_a_date_wing():
     )
     assert decision.room == "Daily"
     assert decision.wing == INBOX_WING_NAME
+
+
+def test_agent_memory_lands_in_its_writer_room():
+    """Agent memories carry provenance, not subject, so the writer places them."""
+    decision = _decide_placement(
+        _item(tags=["scope-agent", "agent-barbara", "memory-dream"]),
+        threshold=0.75,
+        catalog=CATALOG,
+    )
+    assert (decision.wing, decision.room) == ("AI & Agents", "Barbara")
+    assert decision.reason == "provenance-agent"
+    assert decision.confidence == 0.8
+
+
+def test_a_subject_term_beats_provenance():
+    decision = _decide_placement(
+        _item(tags=["agent-barbara", "spx-0dte"]), threshold=0.75, catalog=CATALOG
+    )
+    assert decision.room == "SPX 0DTE"
+    assert decision.reason == "catalog"
+
+
+def test_a_topic_shaped_agent_tag_is_not_a_room():
+    """There are 159 agent-* tags; only named writers may become rooms."""
+    for tag in ("agent-architecture", "agent-research", "agent-harness"):
+        decision = _decide_placement(
+            _item(tags=["scope-agent", tag]), threshold=0.75, catalog=CATALOG
+        )
+        assert decision.room == INBOX_ROOM_NAME, tag
+
+
+def test_no_agent_tag_still_falls_to_inbox():
+    decision = _decide_placement(
+        _item(tags=["scope-workspace"]), threshold=0.75, catalog=CATALOG
+    )
+    assert decision.room == INBOX_ROOM_NAME
