@@ -43,6 +43,7 @@ from app.services.image_candidates import (
     HTTP_TIMEOUT,
     IMAGE_SIZE_LIMIT,
     MAX_IMAGE_CANDIDATES,
+    REDIRECT_LIMIT,
     ImageCandidateError,
     UploadedImage,
     download_image_candidate,
@@ -73,6 +74,29 @@ _MEDIA_EXTENSIONS = frozenset(
         ".webm",
     }
 )
+
+
+_IMAGE_PATH_EXTENSIONS = frozenset(
+    {
+        ".avif",
+        ".bmp",
+        ".gif",
+        ".heic",
+        ".jpeg",
+        ".jpg",
+        ".png",
+        ".tif",
+        ".tiff",
+        ".webp",
+    }
+)
+
+# Formats an image CDN may declare in a query parameter instead of a path
+# extension, as X and Twitter do with ``?format=jpg``.
+_IMAGE_QUERY_FORMATS = frozenset({"avif", "gif", "jpeg", "jpg", "png", "webp"})
+
+# Hosts that serve image bytes at an extensionless path.
+_IMAGE_CDN_HOST_SUFFIXES = ("pbs.twimg.com",)
 
 
 _SOCIAL_HOST_SUFFIXES = (
@@ -275,11 +299,132 @@ def _is_social_url(url: str) -> bool:
     return len(parts) == 2 and parts[0].startswith("@") and parts[1].isdigit()
 
 
+def _is_image_url(url: str) -> bool:
+    """True when the captured URL is itself an image file.
+
+    An image URL is the captured subject, so it must reach the image pipeline
+    and vision analysis. The webpage route sends the URL to a text model, which
+    answers "I can't view images" and stores that as the summary.
+
+    Extension matching alone is not enough. X and Twitter serve media as
+    ``/media/<id>?format=jpg``, with the format in a query parameter and no
+    path extension, so every X image used to fall through to the webpage route.
+    """
+
+    parsed = urlparse(url)
+    path = parsed.path.lower()
+    if any(path.endswith(extension) for extension in _IMAGE_PATH_EXTENSIONS):
+        return True
+    hostname = (parsed.hostname or "").lower()
+    if any(_host_matches(hostname, suffix) for suffix in _IMAGE_CDN_HOST_SUFFIXES):
+        return True
+    declared = parse_qs(parsed.query or "").get("format") or []
+    return bool(declared) and declared[0].lower() in _IMAGE_QUERY_FORMATS
+
+
+async def _download_captured_image_bytes(url: str) -> bytes:
+    """Download a captured image URL, validating every DNS and redirect hop.
+
+    A captured URL is client supplied and untrusted: it can name a private
+    address or redirect into one. Every hop goes through the same public URL
+    validator the image candidate path uses, and the body is size-capped before
+    it is buffered.
+    """
+
+    current = url
+    async with httpx.AsyncClient(
+        timeout=HTTP_TIMEOUT, trust_env=False, follow_redirects=False
+    ) as client:
+        for redirect in range(REDIRECT_LIMIT + 1):
+            try:
+                safe_url = await validate_public_http_url_async(current)
+            except OutboundUrlError as exc:
+                raise HTTPException(
+                    status_code=422, detail=f"Image URL is not allowed: {exc}"
+                ) from exc
+            try:
+                response = await client.get(safe_url)
+            except httpx.HTTPError as exc:
+                raise HTTPException(
+                    status_code=422, detail="Captured image could not be fetched"
+                ) from exc
+            if response.is_redirect:
+                location = response.headers.get("location")
+                if not location or redirect >= REDIRECT_LIMIT:
+                    raise HTTPException(
+                        status_code=422, detail="Image redirect chain is not allowed"
+                    )
+                current = str(httpx.URL(safe_url).join(location))
+                continue
+            if response.status_code >= 400:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Captured image fetch failed with status {response.status_code}",
+                )
+            if len(response.content) > IMAGE_SIZE_LIMIT:
+                raise HTTPException(status_code=413, detail="Captured image is too large")
+            return response.content
+    raise HTTPException(status_code=422, detail="Image redirect chain is not allowed")
+
+
+async def _capture_bare_image(
+    *,
+    db: AsyncSession,
+    request: Request,
+    tenant_id: str,
+    normalized_url: str,
+    body: BrowserCaptureRequest,
+) -> BrowserCaptureResponse:
+    """Capture a URL that is itself an image, through the vision pipeline.
+
+    The image is the subject, not a page that happens to show one, so it must
+    not reach the webpage route. Palace downloads the bytes itself, which makes
+    the recorded source verified provenance rather than a client assertion.
+    """
+
+    content = await _download_captured_image_bytes(normalized_url)
+    try:
+        uploaded = inspect_uploaded_image(content)
+    except ImageCandidateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    created = await _create_standalone_image_capture(
+        db,
+        request=request,
+        tenant_id=tenant_id,
+        uploaded=uploaded,
+        byte_origin="server_fetch",
+        normalized_page_url=normalized_url,
+        normalized_image_url=normalized_url,
+        page_title=body.page_title,
+        alt_text=None,
+        role=None,
+        width=None,
+        height=None,
+        order=None,
+        tags=_clean_tags(body.tags),
+        extension_version=body.browser_extension_version,
+        client_asserted_source=False,
+    )
+    return BrowserCaptureResponse(
+        job_id=created.job_id,
+        item_id=created.item_id,
+        status=created.status,
+        kind="image",
+        route="image",
+        source_url=normalized_url,
+        duplicate_of=created.duplicate_of,
+        web_save_id=created.web_save_id,
+    )
+
+
 def _resolve_capture_kind(body: BrowserCaptureRequest, normalized_url: str | None) -> str:
     if body.selection_text and body.selection_text.strip():
         return "selection_note"
     if normalized_url is None:
         raise HTTPException(status_code=422, detail="url is required unless selection_text is present")
+    if _is_image_url(normalized_url):
+        return "image"
     if _is_media_url(normalized_url):
         return "media"
     if _is_social_url(normalized_url):
@@ -707,6 +852,14 @@ async def capture_browser(
         except OutboundUrlError as exc:
             raise HTTPException(status_code=422, detail=f"Invalid capture URL: {exc}") from exc
     resolved_kind = _resolve_capture_kind(body, normalized_url)
+    if resolved_kind == "image" and normalized_url is not None:
+        return await _capture_bare_image(
+            db=db,
+            request=request,
+            tenant_id=request.state.tenant_id,
+            normalized_url=normalized_url,
+            body=body,
+        )
     route = "note" if resolved_kind == "selection_note" else "media" if resolved_kind == "media" else "webpage"
     tags = _clean_tags(body.tags)
     extension_version = (
@@ -1105,6 +1258,7 @@ async def _create_standalone_image_capture(
     order: int | None,
     tags: list[str],
     extension_version: str | None,
+    client_asserted_source: bool = True,
 ) -> BrowserImageUploadResponse:
     # The URL is recorded, never fetched, so an intranet or otherwise private
     # address is allowed here on purpose: those are exactly the images Palace
@@ -1190,9 +1344,10 @@ async def _create_standalone_image_capture(
             "source_post_url": normalized_page_url,
             "source_image_url": normalized_image_url,
             "byte_origin": byte_origin,
-            # Palace never fetched these bytes, so the URL above is what the
-            # client said, not what Palace verified.
-            "client_asserted_source": True,
+            # True when the client supplied the bytes, so the URL above is an
+            # assertion rather than verified provenance. False when Palace
+            # fetched the bytes itself, as on the bare image URL route.
+            "client_asserted_source": client_asserted_source,
             "media_type": uploaded.media_type,
             "byte_hash": uploaded.byte_hash,
             "byte_size": uploaded.byte_size,

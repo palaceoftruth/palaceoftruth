@@ -55,7 +55,7 @@ class IngestResponse(BaseModel):
 
 
 BrowserCaptureKind = Literal["selection_note", "media", "social_post", "webpage", "image"]
-BrowserCaptureRoute = Literal["media", "webpage", "note"]
+BrowserCaptureRoute = Literal["media", "webpage", "note", "image"]
 
 
 class BrowserImageCandidate(BaseModel):
