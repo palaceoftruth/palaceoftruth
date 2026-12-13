@@ -92,8 +92,10 @@ class UploadedImage:
 
 # How the extension obtained the bytes. Kept as provenance because the three
 # routes differ in fidelity: only a page fetch returns the original file, while
-# a canvas read is a re-encode of what the page rendered.
-UPLOADED_IMAGE_ORIGINS = frozenset({"page_fetch", "canvas", "context_menu"})
+# a canvas read is a re-encode of what the page rendered. ``server_fetch`` is
+# Palace downloading the image itself from a captured URL, so those bytes are
+# verified provenance rather than a client assertion.
+UPLOADED_IMAGE_ORIGINS = frozenset({"page_fetch", "canvas", "context_menu", "server_fetch"})
 
 
 def inspect_uploaded_image(content: bytes) -> UploadedImage:
