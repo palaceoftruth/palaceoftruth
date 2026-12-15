@@ -628,6 +628,7 @@ jobs:
 
       - name: Build and push backend runtime
         id: backend_runtime
+        timeout-minutes: 20
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: ./backend
@@ -636,18 +637,9 @@ jobs:
           push: true
           tags: ${{ steps.release.outputs.backend_runtime_image }}:${{ steps.dependencies.outputs.key }}
 
-      - name: Build and push backend CI image
-        id: backend_ci
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
-        with:
-          context: ./backend
-          target: backend-ci
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.release.outputs.backend_ci_image }}:${{ steps.dependencies.outputs.key }}
-
       - name: Build and push backend application
         id: backend
+        timeout-minutes: 20
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: ./backend
@@ -658,6 +650,7 @@ jobs:
 
       - name: Build and push worker application
         id: worker
+        timeout-minutes: 20
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: ./backend
@@ -669,6 +662,7 @@ jobs:
       - name: Build and push Hermes plugin artifact
         if: steps.hermes_plugin.outputs.changed == 'true'
         id: hermes_plugin_image
+        timeout-minutes: 20
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: ./third_party_plugins/hermes/memory/palaceoftruth
@@ -683,15 +677,6 @@ jobs:
           image: ${{ steps.release.outputs.backend_runtime_image }}
           digest: ${{ steps.backend_runtime.outputs.digest }}
           sbom-name: backend-runtime
-          registry-username: ${{ github.actor }}
-          registry-password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Attest backend CI image
-        uses: ./.github/actions/attest-image
-        with:
-          image: ${{ steps.release.outputs.backend_ci_image }}
-          digest: ${{ steps.backend_ci.outputs.digest }}
-          sbom-name: backend-ci
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
 
@@ -731,8 +716,6 @@ jobs:
           WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
           BACKEND_RUNTIME_IMAGE: ${{ steps.release.outputs.backend_runtime_image }}
           BACKEND_RUNTIME_DIGEST: ${{ steps.backend_runtime.outputs.digest }}
-          BACKEND_CI_IMAGE: ${{ steps.release.outputs.backend_ci_image }}
-          BACKEND_CI_DIGEST: ${{ steps.backend_ci.outputs.digest }}
         run: |
           # Kyverno's verifyImages controller reads Cosign's digest-tag
           # signature layout. Cosign v3's signing-config path always writes an
@@ -740,7 +723,6 @@ jobs:
           cosign sign --yes --use-signing-config=false --registry-referrers-mode legacy "${BACKEND_IMAGE}@${BACKEND_DIGEST}"
           cosign sign --yes --use-signing-config=false --registry-referrers-mode legacy "${WORKER_IMAGE}@${WORKER_DIGEST}"
           cosign sign --yes --use-signing-config=false --registry-referrers-mode legacy "${BACKEND_RUNTIME_IMAGE}@${BACKEND_RUNTIME_DIGEST}"
-          cosign sign --yes --use-signing-config=false --registry-referrers-mode legacy "${BACKEND_CI_IMAGE}@${BACKEND_CI_DIGEST}"
 
       - name: Sign Hermes plugin image by digest
         if: steps.hermes_plugin.outputs.changed == 'true'
@@ -769,6 +751,36 @@ jobs:
           ignore-unfixed: true
           trivyignores: .trivyignore.yaml
           exit-code: "1"
+
+      # The CI test image is not deployable. Build it after the application
+      # images are pushed, attested, signed and scanned, so a fault in this
+      # stage cannot hold the release artifacts hostage. The timeout turns a
+      # BuildKit deadlock into a fast failure instead of an hour of silence.
+      - name: Build and push backend CI image
+        id: backend_ci
+        timeout-minutes: 20
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          context: ./backend
+          target: backend-ci
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.release.outputs.backend_ci_image }}:${{ steps.dependencies.outputs.key }}
+
+      - name: Attest backend CI image
+        uses: ./.github/actions/attest-image
+        with:
+          image: ${{ steps.release.outputs.backend_ci_image }}
+          digest: ${{ steps.backend_ci.outputs.digest }}
+          sbom-name: backend-ci
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sign backend CI image by digest
+        env:
+          IMAGE: ${{ steps.release.outputs.backend_ci_image }}
+          DIGEST: ${{ steps.backend_ci.outputs.digest }}
+        run: cosign sign --yes --use-signing-config=false --registry-referrers-mode legacy "${IMAGE}@${DIGEST}"
 
       - name: Package Hermes plugin release assets
         if: steps.hermes_plugin.outputs.changed == 'true'
