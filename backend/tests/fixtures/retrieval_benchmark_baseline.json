@@ -1,0 +1,59 @@
+{
+ "schema_version": 1,
+ "recorded_from": "retrieval_benchmark.py run on a fresh migrated pgvector database (local palace-tax-pg, migration head 080)",
+ "note": "Metrics are from the deterministic offline embedder (hashed bag-of-words). They gate the retrieval pipeline (SQL candidates, scope and currentness filters, weighted scoring), not the production embedding model.",
+ "overall": {
+  "queries": 64,
+  "recall_at_k": 1.0,
+  "mrr": 0.5169,
+  "precision_at_k": 0.2313,
+  "forbidden_query_rate": 0.0
+ },
+ "categories": {
+  "exact_title": {
+   "queries": 12,
+   "k": 5,
+   "hit_rate": 1.0,
+   "recall_at_k": 1.0,
+   "mrr": 0.5139,
+   "precision_at_k": 0.2,
+   "forbidden_query_rate": 0.0
+  },
+  "paraphrase": {
+   "queries": 12,
+   "k": 5,
+   "hit_rate": 1.0,
+   "recall_at_k": 1.0,
+   "mrr": 0.25,
+   "precision_at_k": 0.2,
+   "forbidden_query_rate": 0.0
+  },
+  "temporal": {
+   "queries": 10,
+   "k": 5,
+   "hit_rate": 1.0,
+   "recall_at_k": 1.0,
+   "mrr": 0.2833,
+   "precision_at_k": 0.2,
+   "forbidden_query_rate": 0.0
+  },
+  "cross_writer": {
+   "queries": 10,
+   "k": 5,
+   "hit_rate": 1.0,
+   "recall_at_k": 1.0,
+   "mrr": 1.0,
+   "precision_at_k": 0.4,
+   "forbidden_query_rate": 0.0
+  },
+  "stale_superseded": {
+   "queries": 20,
+   "k": 5,
+   "hit_rate": 1.0,
+   "recall_at_k": 1.0,
+   "mrr": 0.5542,
+   "precision_at_k": 0.2,
+   "forbidden_query_rate": 0.0
+  }
+ }
+}

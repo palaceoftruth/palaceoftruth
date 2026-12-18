@@ -1,0 +1,3510 @@
+{
+ "schema_version": 1,
+ "description": "Retrieval benchmark fixture for the production Palace search path. 45 topics, 4 notes each, plus 20 superseded older decisions. 64 queries.",
+ "items": [
+  {
+   "id": "ingress-certificate-rotation-decision",
+   "title": "Ingress certificate rotation decision",
+   "summary": "Decision on ingress certificate rotation: Rotate the ingress certificate 30 days before expiry, not 7.",
+   "body": "Decision: Rotate the ingress certificate 30 days before expiry, not 7. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "ingress-certificate-rotation"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-01T00:00:00Z",
+   "topic_index": 0,
+   "superseded_by": null
+  },
+  {
+   "id": "ingress-certificate-rotation-runbook",
+   "title": "Ingress certificate rotation runbook",
+   "summary": "Steps for ingress certificate rotation.",
+   "body": "Runbook for ingress certificate rotation. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "ingress-certificate-rotation"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-01T00:00:00Z",
+   "topic_index": 0,
+   "superseded_by": null
+  },
+  {
+   "id": "ingress-certificate-rotation-incident",
+   "title": "Ingress certificate rotation incident review",
+   "summary": "What went wrong with ingress certificate rotation.",
+   "body": "Incident review for ingress certificate rotation. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "ingress-certificate-rotation"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-01T00:00:00Z",
+   "topic_index": 0,
+   "superseded_by": null
+  },
+  {
+   "id": "ingress-certificate-rotation-note",
+   "title": "Ingress certificate rotation writer note",
+   "summary": "Short note about ingress certificate rotation from agent-mara.",
+   "body": "Note on ingress certificate rotation written by agent-mara: remember the rotate the ingress certificate 30 days before expiry, not 7.",
+   "tags": [
+    "note",
+    "ingress-certificate-rotation"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-01T00:00:00Z",
+   "topic_index": 0,
+   "superseded_by": null
+  },
+  {
+   "id": "longhorn-replica-rebuild-decision",
+   "title": "Longhorn volume replica rebuild decision",
+   "summary": "Decision on Longhorn volume replica rebuild: Rebuild one replica at a time and wait for health before the next.",
+   "body": "Decision: Rebuild one replica at a time and wait for health before the next. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "longhorn-replica-rebuild"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-02T00:00:00Z",
+   "topic_index": 1,
+   "superseded_by": null
+  },
+  {
+   "id": "longhorn-replica-rebuild-runbook",
+   "title": "Longhorn volume replica rebuild runbook",
+   "summary": "Steps for Longhorn volume replica rebuild.",
+   "body": "Runbook for Longhorn volume replica rebuild. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "longhorn-replica-rebuild"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-02T00:00:00Z",
+   "topic_index": 1,
+   "superseded_by": null
+  },
+  {
+   "id": "longhorn-replica-rebuild-incident",
+   "title": "Longhorn volume replica rebuild incident review",
+   "summary": "What went wrong with Longhorn volume replica rebuild.",
+   "body": "Incident review for Longhorn volume replica rebuild. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "longhorn-replica-rebuild"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-02T00:00:00Z",
+   "topic_index": 1,
+   "superseded_by": null
+  },
+  {
+   "id": "longhorn-replica-rebuild-note",
+   "title": "Longhorn volume replica rebuild writer note",
+   "summary": "Short note about Longhorn volume replica rebuild from agent-eve.",
+   "body": "Note on Longhorn volume replica rebuild written by agent-eve: remember the rebuild one replica at a time and wait for health before the next.",
+   "tags": [
+    "note",
+    "longhorn-replica-rebuild"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-02T00:00:00Z",
+   "topic_index": 1,
+   "superseded_by": null
+  },
+  {
+   "id": "cnpg-backup-retention-decision",
+   "title": "Cnpg backup retention window decision",
+   "summary": "Decision on CNPG backup retention window: Keep 14 daily backups and 8 weekly backups in the offsite bucket.",
+   "body": "Decision: Keep 14 daily backups and 8 weekly backups in the offsite bucket. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "cnpg-backup-retention"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 2,
+   "superseded_by": null
+  },
+  {
+   "id": "cnpg-backup-retention-runbook",
+   "title": "Cnpg backup retention window runbook",
+   "summary": "Steps for CNPG backup retention window.",
+   "body": "Runbook for CNPG backup retention window. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "cnpg-backup-retention"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 2,
+   "superseded_by": null
+  },
+  {
+   "id": "cnpg-backup-retention-incident",
+   "title": "Cnpg backup retention window incident review",
+   "summary": "What went wrong with CNPG backup retention window.",
+   "body": "Incident review for CNPG backup retention window. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "cnpg-backup-retention"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 2,
+   "superseded_by": null
+  },
+  {
+   "id": "cnpg-backup-retention-note",
+   "title": "Cnpg backup retention window writer note",
+   "summary": "Short note about CNPG backup retention window from agent-mara.",
+   "body": "Note on CNPG backup retention window written by agent-mara: remember the keep 14 daily backups and 8 weekly backups in the offsite bucket.",
+   "tags": [
+    "note",
+    "cnpg-backup-retention"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 2,
+   "superseded_by": null
+  },
+  {
+   "id": "valkey-failover-drill-decision",
+   "title": "Valkey sentinel failover drill decision",
+   "summary": "Decision on Valkey sentinel failover drill: Run the failover drill each quarter on the third Tuesday.",
+   "body": "Decision: Run the failover drill each quarter on the third Tuesday. Effective May 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "valkey-failover-drill"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-05-04T00:00:00Z",
+   "topic_index": 3,
+   "superseded_by": null
+  },
+  {
+   "id": "valkey-failover-drill-runbook",
+   "title": "Valkey sentinel failover drill runbook",
+   "summary": "Steps for Valkey sentinel failover drill.",
+   "body": "Runbook for Valkey sentinel failover drill. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "valkey-failover-drill"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-05-04T00:00:00Z",
+   "topic_index": 3,
+   "superseded_by": null
+  },
+  {
+   "id": "valkey-failover-drill-incident",
+   "title": "Valkey sentinel failover drill incident review",
+   "summary": "What went wrong with Valkey sentinel failover drill.",
+   "body": "Incident review for Valkey sentinel failover drill. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "valkey-failover-drill"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-05-04T00:00:00Z",
+   "topic_index": 3,
+   "superseded_by": null
+  },
+  {
+   "id": "valkey-failover-drill-note",
+   "title": "Valkey sentinel failover drill writer note",
+   "summary": "Short note about Valkey sentinel failover drill from agent-eve.",
+   "body": "Note on Valkey sentinel failover drill written by agent-eve: remember the run the failover drill each quarter on the third tuesday.",
+   "tags": [
+    "note",
+    "valkey-failover-drill"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-05-04T00:00:00Z",
+   "topic_index": 3,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-pool-sizing-decision",
+   "title": "Github actions runner pool sizing decision",
+   "summary": "Decision on GitHub Actions runner pool sizing: Cap the trusted amd64 pool at two concurrent runners.",
+   "body": "Decision: Cap the trusted amd64 pool at two concurrent runners. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "runner-pool-sizing"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 4,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-pool-sizing-runbook",
+   "title": "Github actions runner pool sizing runbook",
+   "summary": "Steps for GitHub Actions runner pool sizing.",
+   "body": "Runbook for GitHub Actions runner pool sizing. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "runner-pool-sizing"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 4,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-pool-sizing-incident",
+   "title": "Github actions runner pool sizing incident review",
+   "summary": "What went wrong with GitHub Actions runner pool sizing.",
+   "body": "Incident review for GitHub Actions runner pool sizing. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "runner-pool-sizing"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 4,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-pool-sizing-note",
+   "title": "Github actions runner pool sizing writer note",
+   "summary": "Short note about GitHub Actions runner pool sizing from agent-mara.",
+   "body": "Note on GitHub Actions runner pool sizing written by agent-mara: remember the cap the trusted amd64 pool at two concurrent runners.",
+   "tags": [
+    "note",
+    "runner-pool-sizing"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 4,
+   "superseded_by": null
+  },
+  {
+   "id": "terraform-state-lock-decision",
+   "title": "Terraform state lock recovery decision",
+   "summary": "Decision on Terraform state lock recovery: Break a stale state lock only after confirming no apply is running.",
+   "body": "Decision: Break a stale state lock only after confirming no apply is running. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "terraform-state-lock"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 5,
+   "superseded_by": null
+  },
+  {
+   "id": "terraform-state-lock-runbook",
+   "title": "Terraform state lock recovery runbook",
+   "summary": "Steps for Terraform state lock recovery.",
+   "body": "Runbook for Terraform state lock recovery. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "terraform-state-lock"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 5,
+   "superseded_by": null
+  },
+  {
+   "id": "terraform-state-lock-incident",
+   "title": "Terraform state lock recovery incident review",
+   "summary": "What went wrong with Terraform state lock recovery.",
+   "body": "Incident review for Terraform state lock recovery. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "terraform-state-lock"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 5,
+   "superseded_by": null
+  },
+  {
+   "id": "terraform-state-lock-note",
+   "title": "Terraform state lock recovery writer note",
+   "summary": "Short note about Terraform state lock recovery from agent-eve.",
+   "body": "Note on Terraform state lock recovery written by agent-eve: remember the break a stale state lock only after confirming no apply is running.",
+   "tags": [
+    "note",
+    "terraform-state-lock"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 5,
+   "superseded_by": null
+  },
+  {
+   "id": "dns-wildcard-lab-decision",
+   "title": "Dns wildcard record for the lab decision",
+   "summary": "Decision on DNS wildcard record for the lab: Point the wildcard at Traefik and keep the apex on the external DNS.",
+   "body": "Decision: Point the wildcard at Traefik and keep the apex on the external DNS. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "dns-wildcard-lab"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-07T00:00:00Z",
+   "topic_index": 6,
+   "superseded_by": null
+  },
+  {
+   "id": "dns-wildcard-lab-runbook",
+   "title": "Dns wildcard record for the lab runbook",
+   "summary": "Steps for DNS wildcard record for the lab.",
+   "body": "Runbook for DNS wildcard record for the lab. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "dns-wildcard-lab"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-07T00:00:00Z",
+   "topic_index": 6,
+   "superseded_by": null
+  },
+  {
+   "id": "dns-wildcard-lab-incident",
+   "title": "Dns wildcard record for the lab incident review",
+   "summary": "What went wrong with DNS wildcard record for the lab.",
+   "body": "Incident review for DNS wildcard record for the lab. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "dns-wildcard-lab"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-07T00:00:00Z",
+   "topic_index": 6,
+   "superseded_by": null
+  },
+  {
+   "id": "dns-wildcard-lab-note",
+   "title": "Dns wildcard record for the lab writer note",
+   "summary": "Short note about DNS wildcard record for the lab from agent-mara.",
+   "body": "Note on DNS wildcard record for the lab written by agent-mara: remember the point the wildcard at traefik and keep the apex on the external dns.",
+   "tags": [
+    "note",
+    "dns-wildcard-lab"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-07T00:00:00Z",
+   "topic_index": 6,
+   "superseded_by": null
+  },
+  {
+   "id": "nfs-export-permissions-decision",
+   "title": "Nfs export permissions for media decision",
+   "summary": "Decision on NFS export permissions for media: Export media read-only to the render host and read-write to nothing.",
+   "body": "Decision: Export media read-only to the render host and read-write to nothing. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "nfs-export-permissions"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-08T00:00:00Z",
+   "topic_index": 7,
+   "superseded_by": null
+  },
+  {
+   "id": "nfs-export-permissions-runbook",
+   "title": "Nfs export permissions for media runbook",
+   "summary": "Steps for NFS export permissions for media.",
+   "body": "Runbook for NFS export permissions for media. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "nfs-export-permissions"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-08T00:00:00Z",
+   "topic_index": 7,
+   "superseded_by": null
+  },
+  {
+   "id": "nfs-export-permissions-incident",
+   "title": "Nfs export permissions for media incident review",
+   "summary": "What went wrong with NFS export permissions for media.",
+   "body": "Incident review for NFS export permissions for media. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "nfs-export-permissions"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-08T00:00:00Z",
+   "topic_index": 7,
+   "superseded_by": null
+  },
+  {
+   "id": "nfs-export-permissions-note",
+   "title": "Nfs export permissions for media writer note",
+   "summary": "Short note about NFS export permissions for media from agent-eve.",
+   "body": "Note on NFS export permissions for media written by agent-eve: remember the export media read-only to the render host and read-write to nothing.",
+   "tags": [
+    "note",
+    "nfs-export-permissions"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-08T00:00:00Z",
+   "topic_index": 7,
+   "superseded_by": null
+  },
+  {
+   "id": "minio-bucket-lifecycle-decision",
+   "title": "Minio bucket lifecycle policy decision",
+   "summary": "Decision on MinIO bucket lifecycle policy: Expire temporary uploads after 30 days and logs after 90 days.",
+   "body": "Decision: Expire temporary uploads after 30 days and logs after 90 days. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "minio-bucket-lifecycle"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-09T00:00:00Z",
+   "topic_index": 8,
+   "superseded_by": null
+  },
+  {
+   "id": "minio-bucket-lifecycle-runbook",
+   "title": "Minio bucket lifecycle policy runbook",
+   "summary": "Steps for MinIO bucket lifecycle policy.",
+   "body": "Runbook for MinIO bucket lifecycle policy. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "minio-bucket-lifecycle"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-09T00:00:00Z",
+   "topic_index": 8,
+   "superseded_by": null
+  },
+  {
+   "id": "minio-bucket-lifecycle-incident",
+   "title": "Minio bucket lifecycle policy incident review",
+   "summary": "What went wrong with MinIO bucket lifecycle policy.",
+   "body": "Incident review for MinIO bucket lifecycle policy. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "minio-bucket-lifecycle"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-09T00:00:00Z",
+   "topic_index": 8,
+   "superseded_by": null
+  },
+  {
+   "id": "minio-bucket-lifecycle-note",
+   "title": "Minio bucket lifecycle policy writer note",
+   "summary": "Short note about MinIO bucket lifecycle policy from agent-mara.",
+   "body": "Note on MinIO bucket lifecycle policy written by agent-mara: remember the expire temporary uploads after 30 days and logs after 90 days.",
+   "tags": [
+    "note",
+    "minio-bucket-lifecycle"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-09T00:00:00Z",
+   "topic_index": 8,
+   "superseded_by": null
+  },
+  {
+   "id": "postgres-pool-limits-decision",
+   "title": "Postgres connection pool limits decision",
+   "summary": "Decision on Postgres connection pool limits: Keep the Palace pool at 10 connections per replica.",
+   "body": "Decision: Keep the Palace pool at 10 connections per replica. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "postgres-pool-limits"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-10T00:00:00Z",
+   "topic_index": 9,
+   "superseded_by": null
+  },
+  {
+   "id": "postgres-pool-limits-runbook",
+   "title": "Postgres connection pool limits runbook",
+   "summary": "Steps for Postgres connection pool limits.",
+   "body": "Runbook for Postgres connection pool limits. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "postgres-pool-limits"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-10T00:00:00Z",
+   "topic_index": 9,
+   "superseded_by": null
+  },
+  {
+   "id": "postgres-pool-limits-incident",
+   "title": "Postgres connection pool limits incident review",
+   "summary": "What went wrong with Postgres connection pool limits.",
+   "body": "Incident review for Postgres connection pool limits. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "postgres-pool-limits"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-10T00:00:00Z",
+   "topic_index": 9,
+   "superseded_by": null
+  },
+  {
+   "id": "postgres-pool-limits-note",
+   "title": "Postgres connection pool limits writer note",
+   "summary": "Short note about Postgres connection pool limits from agent-eve.",
+   "body": "Note on Postgres connection pool limits written by agent-eve: remember the keep the palace pool at 10 connections per replica.",
+   "tags": [
+    "note",
+    "postgres-pool-limits"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-10T00:00:00Z",
+   "topic_index": 9,
+   "superseded_by": null
+  },
+  {
+   "id": "flux-reconcile-interval-decision",
+   "title": "Flux reconcile interval decision",
+   "summary": "Decision on Flux reconcile interval: Poll main every five minutes for the k3s lab apps.",
+   "body": "Decision: Poll main every five minutes for the k3s lab apps. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "flux-reconcile-interval"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-11T00:00:00Z",
+   "topic_index": 10,
+   "superseded_by": null
+  },
+  {
+   "id": "flux-reconcile-interval-runbook",
+   "title": "Flux reconcile interval runbook",
+   "summary": "Steps for Flux reconcile interval.",
+   "body": "Runbook for Flux reconcile interval. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "flux-reconcile-interval"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-11T00:00:00Z",
+   "topic_index": 10,
+   "superseded_by": null
+  },
+  {
+   "id": "flux-reconcile-interval-incident",
+   "title": "Flux reconcile interval incident review",
+   "summary": "What went wrong with Flux reconcile interval.",
+   "body": "Incident review for Flux reconcile interval. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "flux-reconcile-interval"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-11T00:00:00Z",
+   "topic_index": 10,
+   "superseded_by": null
+  },
+  {
+   "id": "flux-reconcile-interval-note",
+   "title": "Flux reconcile interval writer note",
+   "summary": "Short note about Flux reconcile interval from agent-mara.",
+   "body": "Note on Flux reconcile interval written by agent-mara: remember the poll main every five minutes for the k3s lab apps.",
+   "tags": [
+    "note",
+    "flux-reconcile-interval"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-11T00:00:00Z",
+   "topic_index": 10,
+   "superseded_by": null
+  },
+  {
+   "id": "kyverno-signature-policy-decision",
+   "title": "Kyverno image signature policy decision",
+   "summary": "Decision on Kyverno image signature policy: Require a cosign signature on every Palace image.",
+   "body": "Decision: Require a cosign signature on every Palace image. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "kyverno-signature-policy"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-12T00:00:00Z",
+   "topic_index": 11,
+   "superseded_by": null
+  },
+  {
+   "id": "kyverno-signature-policy-runbook",
+   "title": "Kyverno image signature policy runbook",
+   "summary": "Steps for Kyverno image signature policy.",
+   "body": "Runbook for Kyverno image signature policy. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "kyverno-signature-policy"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-12T00:00:00Z",
+   "topic_index": 11,
+   "superseded_by": null
+  },
+  {
+   "id": "kyverno-signature-policy-incident",
+   "title": "Kyverno image signature policy incident review",
+   "summary": "What went wrong with Kyverno image signature policy.",
+   "body": "Incident review for Kyverno image signature policy. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "kyverno-signature-policy"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-12T00:00:00Z",
+   "topic_index": 11,
+   "superseded_by": null
+  },
+  {
+   "id": "kyverno-signature-policy-note",
+   "title": "Kyverno image signature policy writer note",
+   "summary": "Short note about Kyverno image signature policy from agent-eve.",
+   "body": "Note on Kyverno image signature policy written by agent-eve: remember the require a cosign signature on every palace image.",
+   "tags": [
+    "note",
+    "kyverno-signature-policy"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-12T00:00:00Z",
+   "topic_index": 11,
+   "superseded_by": null
+  },
+  {
+   "id": "traefik-rate-limits-decision",
+   "title": "Traefik rate limit rules decision",
+   "summary": "Decision on Traefik rate limit rules: Limit public API routes to 120 requests per minute per address.",
+   "body": "Decision: Limit public API routes to 120 requests per minute per address. Effective May 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "traefik-rate-limits"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-13T00:00:00Z",
+   "topic_index": 12,
+   "superseded_by": null
+  },
+  {
+   "id": "traefik-rate-limits-runbook",
+   "title": "Traefik rate limit rules runbook",
+   "summary": "Steps for Traefik rate limit rules.",
+   "body": "Runbook for Traefik rate limit rules. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "traefik-rate-limits"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-13T00:00:00Z",
+   "topic_index": 12,
+   "superseded_by": null
+  },
+  {
+   "id": "traefik-rate-limits-incident",
+   "title": "Traefik rate limit rules incident review",
+   "summary": "What went wrong with Traefik rate limit rules.",
+   "body": "Incident review for Traefik rate limit rules. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "traefik-rate-limits"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-13T00:00:00Z",
+   "topic_index": 12,
+   "superseded_by": null
+  },
+  {
+   "id": "traefik-rate-limits-note",
+   "title": "Traefik rate limit rules writer note",
+   "summary": "Short note about Traefik rate limit rules from agent-mara.",
+   "body": "Note on Traefik rate limit rules written by agent-mara: remember the limit public api routes to 120 requests per minute per address.",
+   "tags": [
+    "note",
+    "traefik-rate-limits"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-13T00:00:00Z",
+   "topic_index": 12,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-ephemeral-storage-decision",
+   "title": "Runner pod ephemeral storage decision",
+   "summary": "Decision on runner pod ephemeral storage: Request 10Gi of ephemeral storage for image build runners.",
+   "body": "Decision: Request 10Gi of ephemeral storage for image build runners. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "runner-ephemeral-storage"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-14T00:00:00Z",
+   "topic_index": 13,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-ephemeral-storage-runbook",
+   "title": "Runner pod ephemeral storage runbook",
+   "summary": "Steps for runner pod ephemeral storage.",
+   "body": "Runbook for runner pod ephemeral storage. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "runner-ephemeral-storage"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-14T00:00:00Z",
+   "topic_index": 13,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-ephemeral-storage-incident",
+   "title": "Runner pod ephemeral storage incident review",
+   "summary": "What went wrong with runner pod ephemeral storage.",
+   "body": "Incident review for runner pod ephemeral storage. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "runner-ephemeral-storage"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-14T00:00:00Z",
+   "topic_index": 13,
+   "superseded_by": null
+  },
+  {
+   "id": "runner-ephemeral-storage-note",
+   "title": "Runner pod ephemeral storage writer note",
+   "summary": "Short note about runner pod ephemeral storage from agent-eve.",
+   "body": "Note on runner pod ephemeral storage written by agent-eve: remember the request 10gi of ephemeral storage for image build runners.",
+   "tags": [
+    "note",
+    "runner-ephemeral-storage"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-14T00:00:00Z",
+   "topic_index": 13,
+   "superseded_by": null
+  },
+  {
+   "id": "cluster-node-drain-decision",
+   "title": "Cluster autoscaler node drain decision",
+   "summary": "Decision on cluster autoscaler node drain: Drain one node at a time with a 10 minute grace window.",
+   "body": "Decision: Drain one node at a time with a 10 minute grace window. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "cluster-node-drain"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-15T00:00:00Z",
+   "topic_index": 14,
+   "superseded_by": null
+  },
+  {
+   "id": "cluster-node-drain-runbook",
+   "title": "Cluster autoscaler node drain runbook",
+   "summary": "Steps for cluster autoscaler node drain.",
+   "body": "Runbook for cluster autoscaler node drain. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "cluster-node-drain"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-15T00:00:00Z",
+   "topic_index": 14,
+   "superseded_by": null
+  },
+  {
+   "id": "cluster-node-drain-incident",
+   "title": "Cluster autoscaler node drain incident review",
+   "summary": "What went wrong with cluster autoscaler node drain.",
+   "body": "Incident review for cluster autoscaler node drain. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "cluster-node-drain"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-15T00:00:00Z",
+   "topic_index": 14,
+   "superseded_by": null
+  },
+  {
+   "id": "cluster-node-drain-note",
+   "title": "Cluster autoscaler node drain writer note",
+   "summary": "Short note about cluster autoscaler node drain from agent-mara.",
+   "body": "Note on cluster autoscaler node drain written by agent-mara: remember the drain one node at a time with a 10 minute grace window.",
+   "tags": [
+    "note",
+    "cluster-node-drain"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-15T00:00:00Z",
+   "topic_index": 14,
+   "superseded_by": null
+  },
+  {
+   "id": "stripe-invoice-numbering-decision",
+   "title": "Stripe invoice numbering decision",
+   "summary": "Decision on Stripe invoice numbering: Start invoice numbers at 1000 and never reuse a number.",
+   "body": "Decision: Start invoice numbers at 1000 and never reuse a number. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "stripe-invoice-numbering"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-16T00:00:00Z",
+   "topic_index": 15,
+   "superseded_by": null
+  },
+  {
+   "id": "stripe-invoice-numbering-runbook",
+   "title": "Stripe invoice numbering runbook",
+   "summary": "Steps for Stripe invoice numbering.",
+   "body": "Runbook for Stripe invoice numbering. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "stripe-invoice-numbering"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-16T00:00:00Z",
+   "topic_index": 15,
+   "superseded_by": null
+  },
+  {
+   "id": "stripe-invoice-numbering-incident",
+   "title": "Stripe invoice numbering incident review",
+   "summary": "What went wrong with Stripe invoice numbering.",
+   "body": "Incident review for Stripe invoice numbering. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "stripe-invoice-numbering"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-16T00:00:00Z",
+   "topic_index": 15,
+   "superseded_by": null
+  },
+  {
+   "id": "stripe-invoice-numbering-note",
+   "title": "Stripe invoice numbering writer note",
+   "summary": "Short note about Stripe invoice numbering from agent-eve.",
+   "body": "Note on Stripe invoice numbering written by agent-eve: remember the start invoice numbers at 1000 and never reuse a number.",
+   "tags": [
+    "note",
+    "stripe-invoice-numbering"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-16T00:00:00Z",
+   "topic_index": 15,
+   "superseded_by": null
+  },
+  {
+   "id": "quarterly-estimated-tax-decision",
+   "title": "Quarterly estimated tax payment decision",
+   "summary": "Decision on quarterly estimated tax payment: Pay the safe harbor amount each quarter by the 15th.",
+   "body": "Decision: Pay the safe harbor amount each quarter by the 15th. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "quarterly-estimated-tax"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-17T00:00:00Z",
+   "topic_index": 16,
+   "superseded_by": null
+  },
+  {
+   "id": "quarterly-estimated-tax-runbook",
+   "title": "Quarterly estimated tax payment runbook",
+   "summary": "Steps for quarterly estimated tax payment.",
+   "body": "Runbook for quarterly estimated tax payment. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "quarterly-estimated-tax"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-17T00:00:00Z",
+   "topic_index": 16,
+   "superseded_by": null
+  },
+  {
+   "id": "quarterly-estimated-tax-incident",
+   "title": "Quarterly estimated tax payment incident review",
+   "summary": "What went wrong with quarterly estimated tax payment.",
+   "body": "Incident review for quarterly estimated tax payment. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "quarterly-estimated-tax"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-17T00:00:00Z",
+   "topic_index": 16,
+   "superseded_by": null
+  },
+  {
+   "id": "quarterly-estimated-tax-note",
+   "title": "Quarterly estimated tax payment writer note",
+   "summary": "Short note about quarterly estimated tax payment from agent-mara.",
+   "body": "Note on quarterly estimated tax payment written by agent-mara: remember the pay the safe harbor amount each quarter by the 15th.",
+   "tags": [
+    "note",
+    "quarterly-estimated-tax"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-17T00:00:00Z",
+   "topic_index": 16,
+   "superseded_by": null
+  },
+  {
+   "id": "vendor-contract-renewal-decision",
+   "title": "Vendor contract renewal notice decision",
+   "summary": "Decision on vendor contract renewal notice: Send renewal notice 60 days before the contract ends.",
+   "body": "Decision: Send renewal notice 60 days before the contract ends. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "vendor-contract-renewal"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 17,
+   "superseded_by": null
+  },
+  {
+   "id": "vendor-contract-renewal-runbook",
+   "title": "Vendor contract renewal notice runbook",
+   "summary": "Steps for vendor contract renewal notice.",
+   "body": "Runbook for vendor contract renewal notice. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "vendor-contract-renewal"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 17,
+   "superseded_by": null
+  },
+  {
+   "id": "vendor-contract-renewal-incident",
+   "title": "Vendor contract renewal notice incident review",
+   "summary": "What went wrong with vendor contract renewal notice.",
+   "body": "Incident review for vendor contract renewal notice. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "vendor-contract-renewal"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 17,
+   "superseded_by": null
+  },
+  {
+   "id": "vendor-contract-renewal-note",
+   "title": "Vendor contract renewal notice writer note",
+   "summary": "Short note about vendor contract renewal notice from agent-eve.",
+   "body": "Note on vendor contract renewal notice written by agent-eve: remember the send renewal notice 60 days before the contract ends.",
+   "tags": [
+    "note",
+    "vendor-contract-renewal"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 17,
+   "superseded_by": null
+  },
+  {
+   "id": "bank-reconciliation-cadence-decision",
+   "title": "Bank reconciliation cadence decision",
+   "summary": "Decision on bank reconciliation cadence: Reconcile the operating account every Friday afternoon.",
+   "body": "Decision: Reconcile the operating account every Friday afternoon. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "bank-reconciliation-cadence"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-19T00:00:00Z",
+   "topic_index": 18,
+   "superseded_by": null
+  },
+  {
+   "id": "bank-reconciliation-cadence-runbook",
+   "title": "Bank reconciliation cadence runbook",
+   "summary": "Steps for bank reconciliation cadence.",
+   "body": "Runbook for bank reconciliation cadence. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "bank-reconciliation-cadence"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-19T00:00:00Z",
+   "topic_index": 18,
+   "superseded_by": null
+  },
+  {
+   "id": "bank-reconciliation-cadence-incident",
+   "title": "Bank reconciliation cadence incident review",
+   "summary": "What went wrong with bank reconciliation cadence.",
+   "body": "Incident review for bank reconciliation cadence. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "bank-reconciliation-cadence"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-19T00:00:00Z",
+   "topic_index": 18,
+   "superseded_by": null
+  },
+  {
+   "id": "bank-reconciliation-cadence-note",
+   "title": "Bank reconciliation cadence writer note",
+   "summary": "Short note about bank reconciliation cadence from agent-mara.",
+   "body": "Note on bank reconciliation cadence written by agent-mara: remember the reconcile the operating account every friday afternoon.",
+   "tags": [
+    "note",
+    "bank-reconciliation-cadence"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-19T00:00:00Z",
+   "topic_index": 18,
+   "superseded_by": null
+  },
+  {
+   "id": "expense-receipt-retention-decision",
+   "title": "Expense receipt retention decision",
+   "summary": "Decision on expense receipt retention: Keep receipts for seven years in the bookkeeping folder.",
+   "body": "Decision: Keep receipts for seven years in the bookkeeping folder. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "expense-receipt-retention"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-20T00:00:00Z",
+   "topic_index": 19,
+   "superseded_by": null
+  },
+  {
+   "id": "expense-receipt-retention-runbook",
+   "title": "Expense receipt retention runbook",
+   "summary": "Steps for expense receipt retention.",
+   "body": "Runbook for expense receipt retention. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "expense-receipt-retention"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-20T00:00:00Z",
+   "topic_index": 19,
+   "superseded_by": null
+  },
+  {
+   "id": "expense-receipt-retention-incident",
+   "title": "Expense receipt retention incident review",
+   "summary": "What went wrong with expense receipt retention.",
+   "body": "Incident review for expense receipt retention. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "expense-receipt-retention"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-20T00:00:00Z",
+   "topic_index": 19,
+   "superseded_by": null
+  },
+  {
+   "id": "expense-receipt-retention-note",
+   "title": "Expense receipt retention writer note",
+   "summary": "Short note about expense receipt retention from agent-eve.",
+   "body": "Note on expense receipt retention written by agent-eve: remember the keep receipts for seven years in the bookkeeping folder.",
+   "tags": [
+    "note",
+    "expense-receipt-retention"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-20T00:00:00Z",
+   "topic_index": 19,
+   "superseded_by": null
+  },
+  {
+   "id": "health-premium-payment-decision",
+   "title": "Health insurance premium payment decision",
+   "summary": "Decision on health insurance premium payment: Pay the premium on the first business day of the month.",
+   "body": "Decision: Pay the premium on the first business day of the month. Effective May 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "health-premium-payment"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-21T00:00:00Z",
+   "topic_index": 20,
+   "superseded_by": null
+  },
+  {
+   "id": "health-premium-payment-runbook",
+   "title": "Health insurance premium payment runbook",
+   "summary": "Steps for health insurance premium payment.",
+   "body": "Runbook for health insurance premium payment. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "health-premium-payment"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-21T00:00:00Z",
+   "topic_index": 20,
+   "superseded_by": null
+  },
+  {
+   "id": "health-premium-payment-incident",
+   "title": "Health insurance premium payment incident review",
+   "summary": "What went wrong with health insurance premium payment.",
+   "body": "Incident review for health insurance premium payment. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "health-premium-payment"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-21T00:00:00Z",
+   "topic_index": 20,
+   "superseded_by": null
+  },
+  {
+   "id": "health-premium-payment-note",
+   "title": "Health insurance premium payment writer note",
+   "summary": "Short note about health insurance premium payment from agent-mara.",
+   "body": "Note on health insurance premium payment written by agent-mara: remember the pay the premium on the first business day of the month.",
+   "tags": [
+    "note",
+    "health-premium-payment"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-21T00:00:00Z",
+   "topic_index": 20,
+   "superseded_by": null
+  },
+  {
+   "id": "roth-contribution-deadline-decision",
+   "title": "Roth ira contribution deadline decision",
+   "summary": "Decision on Roth IRA contribution deadline: Contribute before the tax filing deadline in April.",
+   "body": "Decision: Contribute before the tax filing deadline in April. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "roth-contribution-deadline"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-22T00:00:00Z",
+   "topic_index": 21,
+   "superseded_by": null
+  },
+  {
+   "id": "roth-contribution-deadline-runbook",
+   "title": "Roth ira contribution deadline runbook",
+   "summary": "Steps for Roth IRA contribution deadline.",
+   "body": "Runbook for Roth IRA contribution deadline. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "roth-contribution-deadline"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-22T00:00:00Z",
+   "topic_index": 21,
+   "superseded_by": null
+  },
+  {
+   "id": "roth-contribution-deadline-incident",
+   "title": "Roth ira contribution deadline incident review",
+   "summary": "What went wrong with Roth IRA contribution deadline.",
+   "body": "Incident review for Roth IRA contribution deadline. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "roth-contribution-deadline"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-22T00:00:00Z",
+   "topic_index": 21,
+   "superseded_by": null
+  },
+  {
+   "id": "roth-contribution-deadline-note",
+   "title": "Roth ira contribution deadline writer note",
+   "summary": "Short note about Roth IRA contribution deadline from agent-eve.",
+   "body": "Note on Roth IRA contribution deadline written by agent-eve: remember the contribute before the tax filing deadline in april.",
+   "tags": [
+    "note",
+    "roth-contribution-deadline"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-22T00:00:00Z",
+   "topic_index": 21,
+   "superseded_by": null
+  },
+  {
+   "id": "vehicle-registration-renewal-decision",
+   "title": "Vehicle registration renewal decision",
+   "summary": "Decision on vehicle registration renewal: Renew registration 45 days before the sticker expires.",
+   "body": "Decision: Renew registration 45 days before the sticker expires. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "vehicle-registration-renewal"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-23T00:00:00Z",
+   "topic_index": 22,
+   "superseded_by": null
+  },
+  {
+   "id": "vehicle-registration-renewal-runbook",
+   "title": "Vehicle registration renewal runbook",
+   "summary": "Steps for vehicle registration renewal.",
+   "body": "Runbook for vehicle registration renewal. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "vehicle-registration-renewal"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-23T00:00:00Z",
+   "topic_index": 22,
+   "superseded_by": null
+  },
+  {
+   "id": "vehicle-registration-renewal-incident",
+   "title": "Vehicle registration renewal incident review",
+   "summary": "What went wrong with vehicle registration renewal.",
+   "body": "Incident review for vehicle registration renewal. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "vehicle-registration-renewal"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-23T00:00:00Z",
+   "topic_index": 22,
+   "superseded_by": null
+  },
+  {
+   "id": "vehicle-registration-renewal-note",
+   "title": "Vehicle registration renewal writer note",
+   "summary": "Short note about vehicle registration renewal from agent-mara.",
+   "body": "Note on vehicle registration renewal written by agent-mara: remember the renew registration 45 days before the sticker expires.",
+   "tags": [
+    "note",
+    "vehicle-registration-renewal"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-23T00:00:00Z",
+   "topic_index": 22,
+   "superseded_by": null
+  },
+  {
+   "id": "home-insurance-deductible-decision",
+   "title": "Home insurance deductible decision",
+   "summary": "Decision on home insurance deductible: Keep the deductible at 2500 dollars and review it each year.",
+   "body": "Decision: Keep the deductible at 2500 dollars and review it each year. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "home-insurance-deductible"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-24T00:00:00Z",
+   "topic_index": 23,
+   "superseded_by": null
+  },
+  {
+   "id": "home-insurance-deductible-runbook",
+   "title": "Home insurance deductible runbook",
+   "summary": "Steps for home insurance deductible.",
+   "body": "Runbook for home insurance deductible. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "home-insurance-deductible"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-24T00:00:00Z",
+   "topic_index": 23,
+   "superseded_by": null
+  },
+  {
+   "id": "home-insurance-deductible-incident",
+   "title": "Home insurance deductible incident review",
+   "summary": "What went wrong with home insurance deductible.",
+   "body": "Incident review for home insurance deductible. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "home-insurance-deductible"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-24T00:00:00Z",
+   "topic_index": 23,
+   "superseded_by": null
+  },
+  {
+   "id": "home-insurance-deductible-note",
+   "title": "Home insurance deductible writer note",
+   "summary": "Short note about home insurance deductible from agent-eve.",
+   "body": "Note on home insurance deductible written by agent-eve: remember the keep the deductible at 2500 dollars and review it each year.",
+   "tags": [
+    "note",
+    "home-insurance-deductible"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-24T00:00:00Z",
+   "topic_index": 23,
+   "superseded_by": null
+  },
+  {
+   "id": "client-retainer-invoicing-decision",
+   "title": "Client retainer invoicing decision",
+   "summary": "Decision on client retainer invoicing: Invoice the retainer on the first day of each month.",
+   "body": "Decision: Invoice the retainer on the first day of each month. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "client-retainer-invoicing"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-01-25T00:00:00Z",
+   "topic_index": 24,
+   "superseded_by": null
+  },
+  {
+   "id": "client-retainer-invoicing-runbook",
+   "title": "Client retainer invoicing runbook",
+   "summary": "Steps for client retainer invoicing.",
+   "body": "Runbook for client retainer invoicing. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "client-retainer-invoicing"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-01-25T00:00:00Z",
+   "topic_index": 24,
+   "superseded_by": null
+  },
+  {
+   "id": "client-retainer-invoicing-incident",
+   "title": "Client retainer invoicing incident review",
+   "summary": "What went wrong with client retainer invoicing.",
+   "body": "Incident review for client retainer invoicing. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "client-retainer-invoicing"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-01-25T00:00:00Z",
+   "topic_index": 24,
+   "superseded_by": null
+  },
+  {
+   "id": "client-retainer-invoicing-note",
+   "title": "Client retainer invoicing writer note",
+   "summary": "Short note about client retainer invoicing from agent-mara.",
+   "body": "Note on client retainer invoicing written by agent-mara: remember the invoice the retainer on the first day of each month.",
+   "tags": [
+    "note",
+    "client-retainer-invoicing"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-01-25T00:00:00Z",
+   "topic_index": 24,
+   "superseded_by": null
+  },
+  {
+   "id": "palace-room-merge-rules-decision",
+   "title": "Palace room merge rules decision",
+   "summary": "Decision on Palace room merge rules: Merge near duplicate rooms by redirect and never delete items.",
+   "body": "Decision: Merge near duplicate rooms by redirect and never delete items. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "palace-room-merge-rules"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-26T00:00:00Z",
+   "topic_index": 25,
+   "superseded_by": null
+  },
+  {
+   "id": "palace-room-merge-rules-runbook",
+   "title": "Palace room merge rules runbook",
+   "summary": "Steps for Palace room merge rules.",
+   "body": "Runbook for Palace room merge rules. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "palace-room-merge-rules"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-26T00:00:00Z",
+   "topic_index": 25,
+   "superseded_by": null
+  },
+  {
+   "id": "palace-room-merge-rules-incident",
+   "title": "Palace room merge rules incident review",
+   "summary": "What went wrong with Palace room merge rules.",
+   "body": "Incident review for Palace room merge rules. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "palace-room-merge-rules"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-26T00:00:00Z",
+   "topic_index": 25,
+   "superseded_by": null
+  },
+  {
+   "id": "palace-room-merge-rules-note",
+   "title": "Palace room merge rules writer note",
+   "summary": "Short note about Palace room merge rules from agent-eve.",
+   "body": "Note on Palace room merge rules written by agent-eve: remember the merge near duplicate rooms by redirect and never delete items.",
+   "tags": [
+    "note",
+    "palace-room-merge-rules"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-26T00:00:00Z",
+   "topic_index": 25,
+   "superseded_by": null
+  },
+  {
+   "id": "taxonomy-term-aliases-decision",
+   "title": "Palace taxonomy term aliases decision",
+   "summary": "Decision on Palace taxonomy term aliases: Resolve an alias to the canonical term before filtering.",
+   "body": "Decision: Resolve an alias to the canonical term before filtering. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "taxonomy-term-aliases"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-27T00:00:00Z",
+   "topic_index": 26,
+   "superseded_by": null
+  },
+  {
+   "id": "taxonomy-term-aliases-runbook",
+   "title": "Palace taxonomy term aliases runbook",
+   "summary": "Steps for Palace taxonomy term aliases.",
+   "body": "Runbook for Palace taxonomy term aliases. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "taxonomy-term-aliases"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-27T00:00:00Z",
+   "topic_index": 26,
+   "superseded_by": null
+  },
+  {
+   "id": "taxonomy-term-aliases-incident",
+   "title": "Palace taxonomy term aliases incident review",
+   "summary": "What went wrong with Palace taxonomy term aliases.",
+   "body": "Incident review for Palace taxonomy term aliases. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "taxonomy-term-aliases"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-27T00:00:00Z",
+   "topic_index": 26,
+   "superseded_by": null
+  },
+  {
+   "id": "taxonomy-term-aliases-note",
+   "title": "Palace taxonomy term aliases writer note",
+   "summary": "Short note about Palace taxonomy term aliases from agent-mara.",
+   "body": "Note on Palace taxonomy term aliases written by agent-mara: remember the resolve an alias to the canonical term before filtering.",
+   "tags": [
+    "note",
+    "taxonomy-term-aliases"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-27T00:00:00Z",
+   "topic_index": 26,
+   "superseded_by": null
+  },
+  {
+   "id": "search-candidate-depth-decision",
+   "title": "Search candidate depth decision",
+   "summary": "Decision on search candidate depth: Fetch four times the display limit as candidates.",
+   "body": "Decision: Fetch four times the display limit as candidates. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "search-candidate-depth"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-01T00:00:00Z",
+   "topic_index": 27,
+   "superseded_by": null
+  },
+  {
+   "id": "search-candidate-depth-runbook",
+   "title": "Search candidate depth runbook",
+   "summary": "Steps for search candidate depth.",
+   "body": "Runbook for search candidate depth. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "search-candidate-depth"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-01T00:00:00Z",
+   "topic_index": 27,
+   "superseded_by": null
+  },
+  {
+   "id": "search-candidate-depth-incident",
+   "title": "Search candidate depth incident review",
+   "summary": "What went wrong with search candidate depth.",
+   "body": "Incident review for search candidate depth. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "search-candidate-depth"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-01T00:00:00Z",
+   "topic_index": 27,
+   "superseded_by": null
+  },
+  {
+   "id": "search-candidate-depth-note",
+   "title": "Search candidate depth writer note",
+   "summary": "Short note about search candidate depth from agent-eve.",
+   "body": "Note on search candidate depth written by agent-eve: remember the fetch four times the display limit as candidates.",
+   "tags": [
+    "note",
+    "search-candidate-depth"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-01T00:00:00Z",
+   "topic_index": 27,
+   "superseded_by": null
+  },
+  {
+   "id": "embedding-profile-migration-decision",
+   "title": "Embedding profile migration decision",
+   "summary": "Decision on embedding profile migration: Store a new profile in its own vector table and never rewrite the old one.",
+   "body": "Decision: Store a new profile in its own vector table and never rewrite the old one. Effective May 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "embedding-profile-migration"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-02T00:00:00Z",
+   "topic_index": 28,
+   "superseded_by": null
+  },
+  {
+   "id": "embedding-profile-migration-runbook",
+   "title": "Embedding profile migration runbook",
+   "summary": "Steps for embedding profile migration.",
+   "body": "Runbook for embedding profile migration. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "embedding-profile-migration"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-02T00:00:00Z",
+   "topic_index": 28,
+   "superseded_by": null
+  },
+  {
+   "id": "embedding-profile-migration-incident",
+   "title": "Embedding profile migration incident review",
+   "summary": "What went wrong with embedding profile migration.",
+   "body": "Incident review for embedding profile migration. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "embedding-profile-migration"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-02T00:00:00Z",
+   "topic_index": 28,
+   "superseded_by": null
+  },
+  {
+   "id": "embedding-profile-migration-note",
+   "title": "Embedding profile migration writer note",
+   "summary": "Short note about embedding profile migration from agent-mara.",
+   "body": "Note on embedding profile migration written by agent-mara: remember the store a new profile in its own vector table and never rewrite the old one.",
+   "tags": [
+    "note",
+    "embedding-profile-migration"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-02T00:00:00Z",
+   "topic_index": 28,
+   "superseded_by": null
+  },
+  {
+   "id": "mcp-oauth-scope-grant-decision",
+   "title": "Mcp oauth scope grant decision",
+   "summary": "Decision on MCP OAuth scope grant: Grant the smallest scope and record who approved it.",
+   "body": "Decision: Grant the smallest scope and record who approved it. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "mcp-oauth-scope-grant"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 29,
+   "superseded_by": null
+  },
+  {
+   "id": "mcp-oauth-scope-grant-runbook",
+   "title": "Mcp oauth scope grant runbook",
+   "summary": "Steps for MCP OAuth scope grant.",
+   "body": "Runbook for MCP OAuth scope grant. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "mcp-oauth-scope-grant"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 29,
+   "superseded_by": null
+  },
+  {
+   "id": "mcp-oauth-scope-grant-incident",
+   "title": "Mcp oauth scope grant incident review",
+   "summary": "What went wrong with MCP OAuth scope grant.",
+   "body": "Incident review for MCP OAuth scope grant. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "mcp-oauth-scope-grant"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 29,
+   "superseded_by": null
+  },
+  {
+   "id": "mcp-oauth-scope-grant-note",
+   "title": "Mcp oauth scope grant writer note",
+   "summary": "Short note about MCP OAuth scope grant from agent-eve.",
+   "body": "Note on MCP OAuth scope grant written by agent-eve: remember the grant the smallest scope and record who approved it.",
+   "tags": [
+    "note",
+    "mcp-oauth-scope-grant"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-03T00:00:00Z",
+   "topic_index": 29,
+   "superseded_by": null
+  },
+  {
+   "id": "plugin-release-versioning-decision",
+   "title": "Hermes plugin release versioning decision",
+   "summary": "Decision on Hermes plugin release versioning: Publish a new immutable patch version for every payload change.",
+   "body": "Decision: Publish a new immutable patch version for every payload change. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "plugin-release-versioning"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-01-04T00:00:00Z",
+   "topic_index": 30,
+   "superseded_by": null
+  },
+  {
+   "id": "plugin-release-versioning-runbook",
+   "title": "Hermes plugin release versioning runbook",
+   "summary": "Steps for Hermes plugin release versioning.",
+   "body": "Runbook for Hermes plugin release versioning. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "plugin-release-versioning"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-01-04T00:00:00Z",
+   "topic_index": 30,
+   "superseded_by": null
+  },
+  {
+   "id": "plugin-release-versioning-incident",
+   "title": "Hermes plugin release versioning incident review",
+   "summary": "What went wrong with Hermes plugin release versioning.",
+   "body": "Incident review for Hermes plugin release versioning. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "plugin-release-versioning"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-01-04T00:00:00Z",
+   "topic_index": 30,
+   "superseded_by": null
+  },
+  {
+   "id": "plugin-release-versioning-note",
+   "title": "Hermes plugin release versioning writer note",
+   "summary": "Short note about Hermes plugin release versioning from agent-mara.",
+   "body": "Note on Hermes plugin release versioning written by agent-mara: remember the publish a new immutable patch version for every payload change.",
+   "tags": [
+    "note",
+    "plugin-release-versioning"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-01-04T00:00:00Z",
+   "topic_index": 30,
+   "superseded_by": null
+  },
+  {
+   "id": "brief-length-limit-decision",
+   "title": "Morning shepherd brief length decision",
+   "summary": "Decision on Morning Shepherd brief length: Keep the daily brief under 600 words.",
+   "body": "Decision: Keep the daily brief under 600 words. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "brief-length-limit"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 31,
+   "superseded_by": null
+  },
+  {
+   "id": "brief-length-limit-runbook",
+   "title": "Morning shepherd brief length runbook",
+   "summary": "Steps for Morning Shepherd brief length.",
+   "body": "Runbook for Morning Shepherd brief length. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "brief-length-limit"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 31,
+   "superseded_by": null
+  },
+  {
+   "id": "brief-length-limit-incident",
+   "title": "Morning shepherd brief length incident review",
+   "summary": "What went wrong with Morning Shepherd brief length.",
+   "body": "Incident review for Morning Shepherd brief length. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "brief-length-limit"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 31,
+   "superseded_by": null
+  },
+  {
+   "id": "brief-length-limit-note",
+   "title": "Morning shepherd brief length writer note",
+   "summary": "Short note about Morning Shepherd brief length from agent-eve.",
+   "body": "Note on Morning Shepherd brief length written by agent-eve: remember the keep the daily brief under 600 words.",
+   "tags": [
+    "note",
+    "brief-length-limit"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-05T00:00:00Z",
+   "topic_index": 31,
+   "superseded_by": null
+  },
+  {
+   "id": "video-caption-style-decision",
+   "title": "Video captions style decision",
+   "summary": "Decision on video captions style: Bold the call to action in the caption and keep it on screen.",
+   "body": "Decision: Bold the call to action in the caption and keep it on screen. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "video-caption-style"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 32,
+   "superseded_by": null
+  },
+  {
+   "id": "video-caption-style-runbook",
+   "title": "Video captions style runbook",
+   "summary": "Steps for video captions style.",
+   "body": "Runbook for video captions style. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "video-caption-style"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 32,
+   "superseded_by": null
+  },
+  {
+   "id": "video-caption-style-incident",
+   "title": "Video captions style incident review",
+   "summary": "What went wrong with video captions style.",
+   "body": "Incident review for video captions style. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "video-caption-style"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 32,
+   "superseded_by": null
+  },
+  {
+   "id": "video-caption-style-note",
+   "title": "Video captions style writer note",
+   "summary": "Short note about video captions style from agent-mara.",
+   "body": "Note on video captions style written by agent-mara: remember the bold the call to action in the caption and keep it on screen.",
+   "tags": [
+    "note",
+    "video-caption-style"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-06T00:00:00Z",
+   "topic_index": 32,
+   "superseded_by": null
+  },
+  {
+   "id": "blog-canonical-url-decision",
+   "title": "Blog post canonical url decision",
+   "summary": "Decision on blog post canonical URL: Point the canonical URL at the primary domain with no query string.",
+   "body": "Decision: Point the canonical URL at the primary domain with no query string. Effective May 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "blog-canonical-url"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-05-07T00:00:00Z",
+   "topic_index": 33,
+   "superseded_by": null
+  },
+  {
+   "id": "blog-canonical-url-runbook",
+   "title": "Blog post canonical url runbook",
+   "summary": "Steps for blog post canonical URL.",
+   "body": "Runbook for blog post canonical URL. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "blog-canonical-url"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-05-07T00:00:00Z",
+   "topic_index": 33,
+   "superseded_by": null
+  },
+  {
+   "id": "blog-canonical-url-incident",
+   "title": "Blog post canonical url incident review",
+   "summary": "What went wrong with blog post canonical URL.",
+   "body": "Incident review for blog post canonical URL. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "blog-canonical-url"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-05-07T00:00:00Z",
+   "topic_index": 33,
+   "superseded_by": null
+  },
+  {
+   "id": "blog-canonical-url-note",
+   "title": "Blog post canonical url writer note",
+   "summary": "Short note about blog post canonical URL from agent-eve.",
+   "body": "Note on blog post canonical URL written by agent-eve: remember the point the canonical url at the primary domain with no query string.",
+   "tags": [
+    "note",
+    "blog-canonical-url"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-05-07T00:00:00Z",
+   "topic_index": 33,
+   "superseded_by": null
+  },
+  {
+   "id": "email-double-opt-in-decision",
+   "title": "Email list double opt-in decision",
+   "summary": "Decision on email list double opt-in: Require a confirmed click before adding an address to the list.",
+   "body": "Decision: Require a confirmed click before adding an address to the list. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "email-double-opt-in"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-08T00:00:00Z",
+   "topic_index": 34,
+   "superseded_by": null
+  },
+  {
+   "id": "email-double-opt-in-runbook",
+   "title": "Email list double opt-in runbook",
+   "summary": "Steps for email list double opt-in.",
+   "body": "Runbook for email list double opt-in. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "email-double-opt-in"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-08T00:00:00Z",
+   "topic_index": 34,
+   "superseded_by": null
+  },
+  {
+   "id": "email-double-opt-in-incident",
+   "title": "Email list double opt-in incident review",
+   "summary": "What went wrong with email list double opt-in.",
+   "body": "Incident review for email list double opt-in. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "email-double-opt-in"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-08T00:00:00Z",
+   "topic_index": 34,
+   "superseded_by": null
+  },
+  {
+   "id": "email-double-opt-in-note",
+   "title": "Email list double opt-in writer note",
+   "summary": "Short note about email list double opt-in from agent-mara.",
+   "body": "Note on email list double opt-in written by agent-mara: remember the require a confirmed click before adding an address to the list.",
+   "tags": [
+    "note",
+    "email-double-opt-in"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-08T00:00:00Z",
+   "topic_index": 34,
+   "superseded_by": null
+  },
+  {
+   "id": "newsletter-send-day-decision",
+   "title": "Newsletter send day decision",
+   "summary": "Decision on newsletter send day: Send the newsletter on Tuesday morning at 9 Eastern.",
+   "body": "Decision: Send the newsletter on Tuesday morning at 9 Eastern. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "newsletter-send-day"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-09T00:00:00Z",
+   "topic_index": 35,
+   "superseded_by": null
+  },
+  {
+   "id": "newsletter-send-day-runbook",
+   "title": "Newsletter send day runbook",
+   "summary": "Steps for newsletter send day.",
+   "body": "Runbook for newsletter send day. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "newsletter-send-day"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-09T00:00:00Z",
+   "topic_index": 35,
+   "superseded_by": null
+  },
+  {
+   "id": "newsletter-send-day-incident",
+   "title": "Newsletter send day incident review",
+   "summary": "What went wrong with newsletter send day.",
+   "body": "Incident review for newsletter send day. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "newsletter-send-day"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-09T00:00:00Z",
+   "topic_index": 35,
+   "superseded_by": null
+  },
+  {
+   "id": "newsletter-send-day-note",
+   "title": "Newsletter send day writer note",
+   "summary": "Short note about newsletter send day from agent-eve.",
+   "body": "Note on newsletter send day written by agent-eve: remember the send the newsletter on tuesday morning at 9 eastern.",
+   "tags": [
+    "note",
+    "newsletter-send-day"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-09T00:00:00Z",
+   "topic_index": 35,
+   "superseded_by": null
+  },
+  {
+   "id": "hiring-trial-rubric-decision",
+   "title": "Hiring trial task rubric decision",
+   "summary": "Decision on hiring trial task rubric: Score the trial task on correctness, clarity and speed.",
+   "body": "Decision: Score the trial task on correctness, clarity and speed. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "hiring-trial-rubric"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-10T00:00:00Z",
+   "topic_index": 36,
+   "superseded_by": null
+  },
+  {
+   "id": "hiring-trial-rubric-runbook",
+   "title": "Hiring trial task rubric runbook",
+   "summary": "Steps for hiring trial task rubric.",
+   "body": "Runbook for hiring trial task rubric. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "hiring-trial-rubric"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-04-10T00:00:00Z",
+   "topic_index": 36,
+   "superseded_by": null
+  },
+  {
+   "id": "hiring-trial-rubric-incident",
+   "title": "Hiring trial task rubric incident review",
+   "summary": "What went wrong with hiring trial task rubric.",
+   "body": "Incident review for hiring trial task rubric. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "hiring-trial-rubric"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-10T00:00:00Z",
+   "topic_index": 36,
+   "superseded_by": null
+  },
+  {
+   "id": "hiring-trial-rubric-note",
+   "title": "Hiring trial task rubric writer note",
+   "summary": "Short note about hiring trial task rubric from agent-mara.",
+   "body": "Note on hiring trial task rubric written by agent-mara: remember the score the trial task on correctness, clarity and speed.",
+   "tags": [
+    "note",
+    "hiring-trial-rubric"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-04-10T00:00:00Z",
+   "topic_index": 36,
+   "superseded_by": null
+  },
+  {
+   "id": "standup-meeting-time-decision",
+   "title": "Standup meeting time decision",
+   "summary": "Decision on standup meeting time: Hold the daily standup at 9:30 Eastern and cap it at 15 minutes.",
+   "body": "Decision: Hold the daily standup at 9:30 Eastern and cap it at 15 minutes. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "standup-meeting-time"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-11T00:00:00Z",
+   "topic_index": 37,
+   "superseded_by": null
+  },
+  {
+   "id": "standup-meeting-time-runbook",
+   "title": "Standup meeting time runbook",
+   "summary": "Steps for standup meeting time.",
+   "body": "Runbook for standup meeting time. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "standup-meeting-time"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-02-11T00:00:00Z",
+   "topic_index": 37,
+   "superseded_by": null
+  },
+  {
+   "id": "standup-meeting-time-incident",
+   "title": "Standup meeting time incident review",
+   "summary": "What went wrong with standup meeting time.",
+   "body": "Incident review for standup meeting time. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "standup-meeting-time"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-11T00:00:00Z",
+   "topic_index": 37,
+   "superseded_by": null
+  },
+  {
+   "id": "standup-meeting-time-note",
+   "title": "Standup meeting time writer note",
+   "summary": "Short note about standup meeting time from agent-eve.",
+   "body": "Note on standup meeting time written by agent-eve: remember the hold the daily standup at 9:30 eastern and cap it at 15 minutes.",
+   "tags": [
+    "note",
+    "standup-meeting-time"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-02-11T00:00:00Z",
+   "topic_index": 37,
+   "superseded_by": null
+  },
+  {
+   "id": "notes-folder-naming-decision",
+   "title": "Notes folder naming decision",
+   "summary": "Decision on notes folder naming: Name folders with a lower-case slug and no spaces.",
+   "body": "Decision: Name folders with a lower-case slug and no spaces. Effective May 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "notes-folder-naming"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-12T00:00:00Z",
+   "topic_index": 38,
+   "superseded_by": null
+  },
+  {
+   "id": "notes-folder-naming-runbook",
+   "title": "Notes folder naming runbook",
+   "summary": "Steps for notes folder naming.",
+   "body": "Runbook for notes folder naming. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "notes-folder-naming"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-05-12T00:00:00Z",
+   "topic_index": 38,
+   "superseded_by": null
+  },
+  {
+   "id": "notes-folder-naming-incident",
+   "title": "Notes folder naming incident review",
+   "summary": "What went wrong with notes folder naming.",
+   "body": "Incident review for notes folder naming. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "notes-folder-naming"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-12T00:00:00Z",
+   "topic_index": 38,
+   "superseded_by": null
+  },
+  {
+   "id": "notes-folder-naming-note",
+   "title": "Notes folder naming writer note",
+   "summary": "Short note about notes folder naming from agent-mara.",
+   "body": "Note on notes folder naming written by agent-mara: remember the name folders with a lower-case slug and no spaces.",
+   "tags": [
+    "note",
+    "notes-folder-naming"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-05-12T00:00:00Z",
+   "topic_index": 38,
+   "superseded_by": null
+  },
+  {
+   "id": "reading-list-pruning-decision",
+   "title": "Reading list pruning decision",
+   "summary": "Decision on reading list pruning: Remove unread items older than 90 days from the reading list.",
+   "body": "Decision: Remove unread items older than 90 days from the reading list. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "reading-list-pruning"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-13T00:00:00Z",
+   "topic_index": 39,
+   "superseded_by": null
+  },
+  {
+   "id": "reading-list-pruning-runbook",
+   "title": "Reading list pruning runbook",
+   "summary": "Steps for reading list pruning.",
+   "body": "Runbook for reading list pruning. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "reading-list-pruning"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-03-13T00:00:00Z",
+   "topic_index": 39,
+   "superseded_by": null
+  },
+  {
+   "id": "reading-list-pruning-incident",
+   "title": "Reading list pruning incident review",
+   "summary": "What went wrong with reading list pruning.",
+   "body": "Incident review for reading list pruning. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "reading-list-pruning"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-13T00:00:00Z",
+   "topic_index": 39,
+   "superseded_by": null
+  },
+  {
+   "id": "reading-list-pruning-note",
+   "title": "Reading list pruning writer note",
+   "summary": "Short note about reading list pruning from agent-eve.",
+   "body": "Note on reading list pruning written by agent-eve: remember the remove unread items older than 90 days from the reading list.",
+   "tags": [
+    "note",
+    "reading-list-pruning"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-03-13T00:00:00Z",
+   "topic_index": 39,
+   "superseded_by": null
+  },
+  {
+   "id": "travel-booking-policy-decision",
+   "title": "Travel booking policy decision",
+   "summary": "Decision on travel booking policy: Book flights at least 14 days ahead and use the economy fare.",
+   "body": "Decision: Book flights at least 14 days ahead and use the economy fare. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "travel-booking-policy"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-01-14T00:00:00Z",
+   "topic_index": 40,
+   "superseded_by": null
+  },
+  {
+   "id": "travel-booking-policy-runbook",
+   "title": "Travel booking policy runbook",
+   "summary": "Steps for travel booking policy.",
+   "body": "Runbook for travel booking policy. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "travel-booking-policy"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-01-14T00:00:00Z",
+   "topic_index": 40,
+   "superseded_by": null
+  },
+  {
+   "id": "travel-booking-policy-incident",
+   "title": "Travel booking policy incident review",
+   "summary": "What went wrong with travel booking policy.",
+   "body": "Incident review for travel booking policy. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "travel-booking-policy"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-01-14T00:00:00Z",
+   "topic_index": 40,
+   "superseded_by": null
+  },
+  {
+   "id": "travel-booking-policy-note",
+   "title": "Travel booking policy writer note",
+   "summary": "Short note about travel booking policy from agent-mara.",
+   "body": "Note on travel booking policy written by agent-mara: remember the book flights at least 14 days ahead and use the economy fare.",
+   "tags": [
+    "note",
+    "travel-booking-policy"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-01-14T00:00:00Z",
+   "topic_index": 40,
+   "superseded_by": null
+  },
+  {
+   "id": "conference-travel-budget-decision",
+   "title": "Conference travel budget decision",
+   "summary": "Decision on conference travel budget: Cap conference travel at 1200 dollars per trip.",
+   "body": "Decision: Cap conference travel at 1200 dollars per trip. Effective April 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "conference-travel-budget"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-15T00:00:00Z",
+   "topic_index": 41,
+   "superseded_by": null
+  },
+  {
+   "id": "conference-travel-budget-runbook",
+   "title": "Conference travel budget runbook",
+   "summary": "Steps for conference travel budget.",
+   "body": "Runbook for conference travel budget. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "conference-travel-budget"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-04-15T00:00:00Z",
+   "topic_index": 41,
+   "superseded_by": null
+  },
+  {
+   "id": "conference-travel-budget-incident",
+   "title": "Conference travel budget incident review",
+   "summary": "What went wrong with conference travel budget.",
+   "body": "Incident review for conference travel budget. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "conference-travel-budget"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-15T00:00:00Z",
+   "topic_index": 41,
+   "superseded_by": null
+  },
+  {
+   "id": "conference-travel-budget-note",
+   "title": "Conference travel budget writer note",
+   "summary": "Short note about conference travel budget from agent-eve.",
+   "body": "Note on conference travel budget written by agent-eve: remember the cap conference travel at 1200 dollars per trip.",
+   "tags": [
+    "note",
+    "conference-travel-budget"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-04-15T00:00:00Z",
+   "topic_index": 41,
+   "superseded_by": null
+  },
+  {
+   "id": "shared-account-passwords-decision",
+   "title": "Password rotation for shared accounts decision",
+   "summary": "Decision on password rotation for shared accounts: Rotate shared account passwords every 90 days in the vault.",
+   "body": "Decision: Rotate shared account passwords every 90 days in the vault. Effective February 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "shared-account-passwords"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-16T00:00:00Z",
+   "topic_index": 42,
+   "superseded_by": null
+  },
+  {
+   "id": "shared-account-passwords-runbook",
+   "title": "Password rotation for shared accounts runbook",
+   "summary": "Steps for password rotation for shared accounts.",
+   "body": "Runbook for password rotation for shared accounts. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "shared-account-passwords"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-02-16T00:00:00Z",
+   "topic_index": 42,
+   "superseded_by": null
+  },
+  {
+   "id": "shared-account-passwords-incident",
+   "title": "Password rotation for shared accounts incident review",
+   "summary": "What went wrong with password rotation for shared accounts.",
+   "body": "Incident review for password rotation for shared accounts. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "shared-account-passwords"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-16T00:00:00Z",
+   "topic_index": 42,
+   "superseded_by": null
+  },
+  {
+   "id": "shared-account-passwords-note",
+   "title": "Password rotation for shared accounts writer note",
+   "summary": "Short note about password rotation for shared accounts from agent-mara.",
+   "body": "Note on password rotation for shared accounts written by agent-mara: remember the rotate shared account passwords every 90 days in the vault.",
+   "tags": [
+    "note",
+    "shared-account-passwords"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-02-16T00:00:00Z",
+   "topic_index": 42,
+   "superseded_by": null
+  },
+  {
+   "id": "vpn-split-tunnel-decision",
+   "title": "Vpn split tunnel hosts decision",
+   "summary": "Decision on VPN split tunnel hosts: Route only the lab subnets through the tunnel.",
+   "body": "Decision: Route only the lab subnets through the tunnel. Effective May 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "vpn-split-tunnel"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-05-17T00:00:00Z",
+   "topic_index": 43,
+   "superseded_by": null
+  },
+  {
+   "id": "vpn-split-tunnel-runbook",
+   "title": "Vpn split tunnel hosts runbook",
+   "summary": "Steps for VPN split tunnel hosts.",
+   "body": "Runbook for VPN split tunnel hosts. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "vpn-split-tunnel"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-05-17T00:00:00Z",
+   "topic_index": 43,
+   "superseded_by": null
+  },
+  {
+   "id": "vpn-split-tunnel-incident",
+   "title": "Vpn split tunnel hosts incident review",
+   "summary": "What went wrong with VPN split tunnel hosts.",
+   "body": "Incident review for VPN split tunnel hosts. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "vpn-split-tunnel"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-05-17T00:00:00Z",
+   "topic_index": 43,
+   "superseded_by": null
+  },
+  {
+   "id": "vpn-split-tunnel-note",
+   "title": "Vpn split tunnel hosts writer note",
+   "summary": "Short note about VPN split tunnel hosts from agent-eve.",
+   "body": "Note on VPN split tunnel hosts written by agent-eve: remember the route only the lab subnets through the tunnel.",
+   "tags": [
+    "note",
+    "vpn-split-tunnel"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-05-17T00:00:00Z",
+   "topic_index": 43,
+   "superseded_by": null
+  },
+  {
+   "id": "laptop-backup-location-decision",
+   "title": "Laptop backup location decision",
+   "summary": "Decision on laptop backup location: Back up the laptop to the encrypted drive each Friday.",
+   "body": "Decision: Back up the laptop to the encrypted drive each Friday. Effective March 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "laptop-backup-location"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 44,
+   "superseded_by": null
+  },
+  {
+   "id": "laptop-backup-location-runbook",
+   "title": "Laptop backup location runbook",
+   "summary": "Steps for laptop backup location.",
+   "body": "Runbook for laptop backup location. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "laptop-backup-location"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 44,
+   "superseded_by": null
+  },
+  {
+   "id": "laptop-backup-location-incident",
+   "title": "Laptop backup location incident review",
+   "summary": "What went wrong with laptop backup location.",
+   "body": "Incident review for laptop backup location. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "laptop-backup-location"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 44,
+   "superseded_by": null
+  },
+  {
+   "id": "laptop-backup-location-note",
+   "title": "Laptop backup location writer note",
+   "summary": "Short note about laptop backup location from agent-mara.",
+   "body": "Note on laptop backup location written by agent-mara: remember the back up the laptop to the encrypted drive each friday.",
+   "tags": [
+    "note",
+    "laptop-backup-location"
+   ],
+   "writer": "agent-mara",
+   "effective_date": "2026-03-18T00:00:00Z",
+   "topic_index": 44,
+   "superseded_by": null
+  },
+  {
+   "id": "domain-registrar-renewal-decision",
+   "title": "Domain registrar renewal decision",
+   "summary": "Decision on domain registrar renewal: Enable auto renew and review contacts each January.",
+   "body": "Decision: Enable auto renew and review contacts each January. Effective January 2026. Applies to every environment.",
+   "tags": [
+    "decision",
+    "domain-registrar-renewal"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-19T00:00:00Z",
+   "topic_index": 45,
+   "superseded_by": null
+  },
+  {
+   "id": "domain-registrar-renewal-runbook",
+   "title": "Domain registrar renewal runbook",
+   "summary": "Steps for domain registrar renewal.",
+   "body": "Runbook for domain registrar renewal. Check the current state, apply the change, verify it, record the result.",
+   "tags": [
+    "runbook",
+    "domain-registrar-renewal"
+   ],
+   "writer": "agent-codex",
+   "effective_date": "2026-01-19T00:00:00Z",
+   "topic_index": 45,
+   "superseded_by": null
+  },
+  {
+   "id": "domain-registrar-renewal-incident",
+   "title": "Domain registrar renewal incident review",
+   "summary": "What went wrong with domain registrar renewal.",
+   "body": "Incident review for domain registrar renewal. The change failed once because the rollback step was skipped.",
+   "tags": [
+    "incident",
+    "domain-registrar-renewal"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-19T00:00:00Z",
+   "topic_index": 45,
+   "superseded_by": null
+  },
+  {
+   "id": "domain-registrar-renewal-note",
+   "title": "Domain registrar renewal writer note",
+   "summary": "Short note about domain registrar renewal from agent-eve.",
+   "body": "Note on domain registrar renewal written by agent-eve: remember the enable auto renew and review contacts each january.",
+   "tags": [
+    "note",
+    "domain-registrar-renewal"
+   ],
+   "writer": "agent-eve",
+   "effective_date": "2026-01-19T00:00:00Z",
+   "topic_index": 45,
+   "superseded_by": null
+  },
+  {
+   "id": "ingress-certificate-rotation-old",
+   "title": "Ingress certificate rotation decision (superseded)",
+   "summary": "Older decision on ingress certificate rotation.",
+   "body": "Superseded decision: Rotate the ingress certificate 30 days before expiry, not 7 only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "ingress-certificate-rotation"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 0,
+   "superseded_by": "ingress-certificate-rotation-decision"
+  },
+  {
+   "id": "longhorn-replica-rebuild-old",
+   "title": "Longhorn volume replica rebuild decision (superseded)",
+   "summary": "Older decision on Longhorn volume replica rebuild.",
+   "body": "Superseded decision: Rebuild one replica at a time and wait for health before the next only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "longhorn-replica-rebuild"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 1,
+   "superseded_by": "longhorn-replica-rebuild-decision"
+  },
+  {
+   "id": "cnpg-backup-retention-old",
+   "title": "Cnpg backup retention window decision (superseded)",
+   "summary": "Older decision on CNPG backup retention window.",
+   "body": "Superseded decision: Keep 14 daily backups and 8 weekly backups in the offsite bucket only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "cnpg-backup-retention"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 2,
+   "superseded_by": "cnpg-backup-retention-decision"
+  },
+  {
+   "id": "valkey-failover-drill-old",
+   "title": "Valkey sentinel failover drill decision (superseded)",
+   "summary": "Older decision on Valkey sentinel failover drill.",
+   "body": "Superseded decision: Run the failover drill each quarter on the third Tuesday only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "valkey-failover-drill"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 3,
+   "superseded_by": "valkey-failover-drill-decision"
+  },
+  {
+   "id": "runner-pool-sizing-old",
+   "title": "Github actions runner pool sizing decision (superseded)",
+   "summary": "Older decision on GitHub Actions runner pool sizing.",
+   "body": "Superseded decision: Cap the trusted amd64 pool at two concurrent runners only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "runner-pool-sizing"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 4,
+   "superseded_by": "runner-pool-sizing-decision"
+  },
+  {
+   "id": "terraform-state-lock-old",
+   "title": "Terraform state lock recovery decision (superseded)",
+   "summary": "Older decision on Terraform state lock recovery.",
+   "body": "Superseded decision: Break a stale state lock only after confirming no apply is running only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "terraform-state-lock"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 5,
+   "superseded_by": "terraform-state-lock-decision"
+  },
+  {
+   "id": "dns-wildcard-lab-old",
+   "title": "Dns wildcard record for the lab decision (superseded)",
+   "summary": "Older decision on DNS wildcard record for the lab.",
+   "body": "Superseded decision: Point the wildcard at Traefik and keep the apex on the external DNS only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "dns-wildcard-lab"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 6,
+   "superseded_by": "dns-wildcard-lab-decision"
+  },
+  {
+   "id": "nfs-export-permissions-old",
+   "title": "Nfs export permissions for media decision (superseded)",
+   "summary": "Older decision on NFS export permissions for media.",
+   "body": "Superseded decision: Export media read-only to the render host and read-write to nothing only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "nfs-export-permissions"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 7,
+   "superseded_by": "nfs-export-permissions-decision"
+  },
+  {
+   "id": "minio-bucket-lifecycle-old",
+   "title": "Minio bucket lifecycle policy decision (superseded)",
+   "summary": "Older decision on MinIO bucket lifecycle policy.",
+   "body": "Superseded decision: Expire temporary uploads after 30 days and logs after 90 days only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "minio-bucket-lifecycle"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 8,
+   "superseded_by": "minio-bucket-lifecycle-decision"
+  },
+  {
+   "id": "postgres-pool-limits-old",
+   "title": "Postgres connection pool limits decision (superseded)",
+   "summary": "Older decision on Postgres connection pool limits.",
+   "body": "Superseded decision: Keep the Palace pool at 10 connections per replica only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "postgres-pool-limits"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 9,
+   "superseded_by": "postgres-pool-limits-decision"
+  },
+  {
+   "id": "flux-reconcile-interval-old",
+   "title": "Flux reconcile interval decision (superseded)",
+   "summary": "Older decision on Flux reconcile interval.",
+   "body": "Superseded decision: Poll main every five minutes for the k3s lab apps only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "flux-reconcile-interval"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 10,
+   "superseded_by": "flux-reconcile-interval-decision"
+  },
+  {
+   "id": "kyverno-signature-policy-old",
+   "title": "Kyverno image signature policy decision (superseded)",
+   "summary": "Older decision on Kyverno image signature policy.",
+   "body": "Superseded decision: Require a cosign signature on every Palace image only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "kyverno-signature-policy"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 11,
+   "superseded_by": "kyverno-signature-policy-decision"
+  },
+  {
+   "id": "traefik-rate-limits-old",
+   "title": "Traefik rate limit rules decision (superseded)",
+   "summary": "Older decision on Traefik rate limit rules.",
+   "body": "Superseded decision: Limit public API routes to 120 requests per minute per address only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "traefik-rate-limits"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 12,
+   "superseded_by": "traefik-rate-limits-decision"
+  },
+  {
+   "id": "runner-ephemeral-storage-old",
+   "title": "Runner pod ephemeral storage decision (superseded)",
+   "summary": "Older decision on runner pod ephemeral storage.",
+   "body": "Superseded decision: Request 10Gi of ephemeral storage for image build runners only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "runner-ephemeral-storage"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 13,
+   "superseded_by": "runner-ephemeral-storage-decision"
+  },
+  {
+   "id": "cluster-node-drain-old",
+   "title": "Cluster autoscaler node drain decision (superseded)",
+   "summary": "Older decision on cluster autoscaler node drain.",
+   "body": "Superseded decision: Drain one node at a time with a 10 minute grace window only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "cluster-node-drain"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 14,
+   "superseded_by": "cluster-node-drain-decision"
+  },
+  {
+   "id": "stripe-invoice-numbering-old",
+   "title": "Stripe invoice numbering decision (superseded)",
+   "summary": "Older decision on Stripe invoice numbering.",
+   "body": "Superseded decision: Start invoice numbers at 1000 and never reuse a number only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "stripe-invoice-numbering"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 15,
+   "superseded_by": "stripe-invoice-numbering-decision"
+  },
+  {
+   "id": "quarterly-estimated-tax-old",
+   "title": "Quarterly estimated tax payment decision (superseded)",
+   "summary": "Older decision on quarterly estimated tax payment.",
+   "body": "Superseded decision: Pay the safe harbor amount each quarter by the 15th only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "quarterly-estimated-tax"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 16,
+   "superseded_by": "quarterly-estimated-tax-decision"
+  },
+  {
+   "id": "vendor-contract-renewal-old",
+   "title": "Vendor contract renewal notice decision (superseded)",
+   "summary": "Older decision on vendor contract renewal notice.",
+   "body": "Superseded decision: Send renewal notice 60 days before the contract ends only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "vendor-contract-renewal"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 17,
+   "superseded_by": "vendor-contract-renewal-decision"
+  },
+  {
+   "id": "bank-reconciliation-cadence-old",
+   "title": "Bank reconciliation cadence decision (superseded)",
+   "summary": "Older decision on bank reconciliation cadence.",
+   "body": "Superseded decision: Reconcile the operating account every Friday afternoon only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "bank-reconciliation-cadence"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 18,
+   "superseded_by": "bank-reconciliation-cadence-decision"
+  },
+  {
+   "id": "expense-receipt-retention-old",
+   "title": "Expense receipt retention decision (superseded)",
+   "summary": "Older decision on expense receipt retention.",
+   "body": "Superseded decision: Keep receipts for seven years in the bookkeeping folder only in production. Replaced later.",
+   "tags": [
+    "decision",
+    "expense-receipt-retention"
+   ],
+   "writer": "agent-barbara",
+   "effective_date": "2025-06-01T00:00:00Z",
+   "topic_index": 19,
+   "superseded_by": "expense-receipt-retention-decision"
+  }
+ ],
+ "queries": [
+  {
+   "id": "exact-ingress-certificate-rotation",
+   "query": "ingress certificate rotation decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "ingress-certificate-rotation-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-longhorn-replica-rebuild",
+   "query": "Longhorn volume replica rebuild decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "longhorn-replica-rebuild-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-cnpg-backup-retention",
+   "query": "CNPG backup retention window decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "cnpg-backup-retention-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-valkey-failover-drill",
+   "query": "Valkey sentinel failover drill decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "valkey-failover-drill-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-runner-pool-sizing",
+   "query": "GitHub Actions runner pool sizing decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "runner-pool-sizing-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-terraform-state-lock",
+   "query": "Terraform state lock recovery decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "terraform-state-lock-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-dns-wildcard-lab",
+   "query": "DNS wildcard record for the lab decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "dns-wildcard-lab-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-nfs-export-permissions",
+   "query": "NFS export permissions for media decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "nfs-export-permissions-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-minio-bucket-lifecycle",
+   "query": "MinIO bucket lifecycle policy decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "minio-bucket-lifecycle-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-postgres-pool-limits",
+   "query": "Postgres connection pool limits decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "postgres-pool-limits-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-flux-reconcile-interval",
+   "query": "Flux reconcile interval decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "flux-reconcile-interval-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "exact-kyverno-signature-policy",
+   "query": "Kyverno image signature policy decision",
+   "category": "exact_title",
+   "expected_item_ids": [
+    "kyverno-signature-policy-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-traefik-rate-limits",
+   "query": "what did we decide about Traefik rate limit rules",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "traefik-rate-limits-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-runner-ephemeral-storage",
+   "query": "what did we decide about runner pod ephemeral storage",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "runner-ephemeral-storage-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-cluster-node-drain",
+   "query": "what did we decide about cluster autoscaler node drain",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "cluster-node-drain-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-stripe-invoice-numbering",
+   "query": "what did we decide about Stripe invoice numbering",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "stripe-invoice-numbering-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-quarterly-estimated-tax",
+   "query": "what did we decide about quarterly estimated tax payment",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "quarterly-estimated-tax-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-vendor-contract-renewal",
+   "query": "what did we decide about vendor contract renewal notice",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "vendor-contract-renewal-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-bank-reconciliation-cadence",
+   "query": "what did we decide about bank reconciliation cadence",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "bank-reconciliation-cadence-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-expense-receipt-retention",
+   "query": "what did we decide about expense receipt retention",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "expense-receipt-retention-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-health-premium-payment",
+   "query": "what did we decide about health insurance premium payment",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "health-premium-payment-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-roth-contribution-deadline",
+   "query": "what did we decide about Roth IRA contribution deadline",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "roth-contribution-deadline-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-vehicle-registration-renewal",
+   "query": "what did we decide about vehicle registration renewal",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "vehicle-registration-renewal-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "paraphrase-home-insurance-deductible",
+   "query": "what did we decide about home insurance deductible",
+   "category": "paraphrase",
+   "expected_item_ids": [
+    "home-insurance-deductible-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-client-retainer-invoicing",
+   "query": "what changed about client retainer invoicing in January 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "client-retainer-invoicing-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-palace-room-merge-rules",
+   "query": "what changed about Palace room merge rules in March 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "palace-room-merge-rules-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-taxonomy-term-aliases",
+   "query": "what changed about Palace taxonomy term aliases in April 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "taxonomy-term-aliases-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-search-candidate-depth",
+   "query": "what changed about search candidate depth in February 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "search-candidate-depth-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-embedding-profile-migration",
+   "query": "what changed about embedding profile migration in May 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "embedding-profile-migration-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-mcp-oauth-scope-grant",
+   "query": "what changed about MCP OAuth scope grant in March 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "mcp-oauth-scope-grant-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-plugin-release-versioning",
+   "query": "what changed about Hermes plugin release versioning in January 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "plugin-release-versioning-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-brief-length-limit",
+   "query": "what changed about Morning Shepherd brief length in April 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "brief-length-limit-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-video-caption-style",
+   "query": "what changed about video captions style in February 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "video-caption-style-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "temporal-blog-canonical-url",
+   "query": "what changed about blog post canonical URL in May 2026",
+   "category": "temporal",
+   "expected_item_ids": [
+    "blog-canonical-url-decision"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-email-double-opt-in",
+   "query": "email list double opt-in decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "email-double-opt-in-decision",
+    "email-double-opt-in-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-newsletter-send-day",
+   "query": "newsletter send day decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "newsletter-send-day-decision",
+    "newsletter-send-day-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-hiring-trial-rubric",
+   "query": "hiring trial task rubric decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "hiring-trial-rubric-decision",
+    "hiring-trial-rubric-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-standup-meeting-time",
+   "query": "standup meeting time decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "standup-meeting-time-decision",
+    "standup-meeting-time-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-notes-folder-naming",
+   "query": "notes folder naming decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "notes-folder-naming-decision",
+    "notes-folder-naming-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-reading-list-pruning",
+   "query": "reading list pruning decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "reading-list-pruning-decision",
+    "reading-list-pruning-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-travel-booking-policy",
+   "query": "travel booking policy decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "travel-booking-policy-decision",
+    "travel-booking-policy-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-conference-travel-budget",
+   "query": "conference travel budget decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "conference-travel-budget-decision",
+    "conference-travel-budget-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-shared-account-passwords",
+   "query": "password rotation for shared accounts decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "shared-account-passwords-decision",
+    "shared-account-passwords-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "cross-writer-vpn-split-tunnel",
+   "query": "VPN split tunnel hosts decision and writer note",
+   "category": "cross_writer",
+   "expected_item_ids": [
+    "vpn-split-tunnel-decision",
+    "vpn-split-tunnel-note"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-ingress-certificate-rotation",
+   "query": "ingress certificate rotation decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "ingress-certificate-rotation-decision"
+   ],
+   "forbidden_item_ids": [
+    "ingress-certificate-rotation-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-longhorn-replica-rebuild",
+   "query": "Longhorn volume replica rebuild decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "longhorn-replica-rebuild-decision"
+   ],
+   "forbidden_item_ids": [
+    "longhorn-replica-rebuild-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-cnpg-backup-retention",
+   "query": "CNPG backup retention window decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "cnpg-backup-retention-decision"
+   ],
+   "forbidden_item_ids": [
+    "cnpg-backup-retention-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-valkey-failover-drill",
+   "query": "Valkey sentinel failover drill decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "valkey-failover-drill-decision"
+   ],
+   "forbidden_item_ids": [
+    "valkey-failover-drill-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-runner-pool-sizing",
+   "query": "GitHub Actions runner pool sizing decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "runner-pool-sizing-decision"
+   ],
+   "forbidden_item_ids": [
+    "runner-pool-sizing-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-terraform-state-lock",
+   "query": "Terraform state lock recovery decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "terraform-state-lock-decision"
+   ],
+   "forbidden_item_ids": [
+    "terraform-state-lock-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-dns-wildcard-lab",
+   "query": "DNS wildcard record for the lab decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "dns-wildcard-lab-decision"
+   ],
+   "forbidden_item_ids": [
+    "dns-wildcard-lab-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-nfs-export-permissions",
+   "query": "NFS export permissions for media decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "nfs-export-permissions-decision"
+   ],
+   "forbidden_item_ids": [
+    "nfs-export-permissions-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-minio-bucket-lifecycle",
+   "query": "MinIO bucket lifecycle policy decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "minio-bucket-lifecycle-decision"
+   ],
+   "forbidden_item_ids": [
+    "minio-bucket-lifecycle-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-postgres-pool-limits",
+   "query": "Postgres connection pool limits decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "postgres-pool-limits-decision"
+   ],
+   "forbidden_item_ids": [
+    "postgres-pool-limits-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-flux-reconcile-interval",
+   "query": "Flux reconcile interval decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "flux-reconcile-interval-decision"
+   ],
+   "forbidden_item_ids": [
+    "flux-reconcile-interval-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-kyverno-signature-policy",
+   "query": "Kyverno image signature policy decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "kyverno-signature-policy-decision"
+   ],
+   "forbidden_item_ids": [
+    "kyverno-signature-policy-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-traefik-rate-limits",
+   "query": "Traefik rate limit rules decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "traefik-rate-limits-decision"
+   ],
+   "forbidden_item_ids": [
+    "traefik-rate-limits-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-runner-ephemeral-storage",
+   "query": "runner pod ephemeral storage decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "runner-ephemeral-storage-decision"
+   ],
+   "forbidden_item_ids": [
+    "runner-ephemeral-storage-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-cluster-node-drain",
+   "query": "cluster autoscaler node drain decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "cluster-node-drain-decision"
+   ],
+   "forbidden_item_ids": [
+    "cluster-node-drain-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-stripe-invoice-numbering",
+   "query": "Stripe invoice numbering decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "stripe-invoice-numbering-decision"
+   ],
+   "forbidden_item_ids": [
+    "stripe-invoice-numbering-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-quarterly-estimated-tax",
+   "query": "quarterly estimated tax payment decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "quarterly-estimated-tax-decision"
+   ],
+   "forbidden_item_ids": [
+    "quarterly-estimated-tax-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-vendor-contract-renewal",
+   "query": "vendor contract renewal notice decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "vendor-contract-renewal-decision"
+   ],
+   "forbidden_item_ids": [
+    "vendor-contract-renewal-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-bank-reconciliation-cadence",
+   "query": "bank reconciliation cadence decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "bank-reconciliation-cadence-decision"
+   ],
+   "forbidden_item_ids": [
+    "bank-reconciliation-cadence-old"
+   ],
+   "k": 5
+  },
+  {
+   "id": "stale-expense-receipt-retention",
+   "query": "expense receipt retention decision",
+   "category": "stale_superseded",
+   "expected_item_ids": [
+    "expense-receipt-retention-decision"
+   ],
+   "forbidden_item_ids": [
+    "expense-receipt-retention-old"
+   ],
+   "k": 5
+  }
+ ]
+}
