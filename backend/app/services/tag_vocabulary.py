@@ -147,6 +147,45 @@ async def _load_vocabulary(db: AsyncSession, tenant_id: str) -> Vocabulary:
     )
 
 
+async def resolve_tag_filters(
+    db: AsyncSession,
+    tenant_id: str,
+    tags: list[str] | None,
+    *,
+    tags_mode: str = "any",
+) -> list[str] | None:
+    """Expand requested tag filters onto canonical keys.
+
+    A filter for an alias or a merged term must reach the items that carry the
+    canonical key. With ``tags_mode="any"`` each requested key contributes both
+    itself and its resolution target, because a merged term's items still carry
+    the old key until a backfill rewrites them. With ``tags_mode="all"`` only
+    the canonical target is kept, because an item rarely carries both.
+
+    Fails open: a catalog read that cannot complete leaves the caller's keys as
+    given, normalized the same way the stored tags are.
+    """
+    if not tags:
+        return tags
+    vocabulary = await load_vocabulary(db, tenant_id)
+    resolved: list[str] = []
+    for raw in tags:
+        key = normalize_term_key(str(raw))
+        if not key:
+            continue
+        target = vocabulary.canonical(key)
+        if tags_mode == "all":
+            wanted = target or key
+            if wanted not in resolved:
+                resolved.append(wanted)
+            continue
+        if key not in resolved:
+            resolved.append(key)
+        if target and target not in resolved:
+            resolved.append(target)
+    return resolved or tags
+
+
 def constrain(values: list[str], vocabulary: Vocabulary, *, limit: int) -> ConstraintResult:
     """Split generated values into canonical tags and unmapped output.
 

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import Job
 from app.models.item import Item
-from app.models.palace import MemoryEntry, PalaceTenantState
+from app.models.palace import MemoryEntry, PalaceTenantState, Room, Wing
 from app.schemas.memory import (
     AgentMemoryRetrieveRequest,
     AgentMemoryRetrieveResponse,
@@ -1297,6 +1297,46 @@ async def upsert_memory_scope_profile(
     return _memory_scope_profile_from_row(result.mappings().one(), scope=body.scope)
 
 
+async def resolve_room_wing_filter(
+    db: AsyncSession,
+    tenant_id: str,
+    *,
+    room: str | None,
+    wing: str | None,
+) -> list[uuid.UUID] | None:
+    """Resolve a room or wing name filter to the room ids it names.
+
+    ``room`` matches a room name, slug or stable key, case-insensitive. ``wing``
+    matches a wing name or slug and covers every room in it. Both may be given
+    at once, which intersects them. A name that matches nothing returns an empty
+    list, and an empty list is a filter that matches nothing, not an unfiltered
+    search.
+    """
+    if room is None and wing is None:
+        return None
+    statement = (
+        select(Room.id)
+        .join(Wing, Wing.id == Room.wing_id)
+        .where(Room.tenant_id == tenant_id)
+    )
+    if wing is not None:
+        wanted_wing = wing.strip().lower()
+        statement = statement.where(
+            or_(func.lower(Wing.name) == wanted_wing, func.lower(Wing.slug) == wanted_wing)
+        )
+    if room is not None:
+        wanted_room = room.strip().lower()
+        statement = statement.where(
+            or_(
+                func.lower(Room.name) == wanted_room,
+                func.lower(Room.slug) == wanted_room,
+                func.lower(Room.stable_key) == wanted_room,
+            )
+        )
+    rows = (await db.execute(statement)).scalars().all()
+    return list(rows)
+
+
 async def retrieve_memory(
     db: AsyncSession,
     *,
@@ -1314,6 +1354,7 @@ async def retrieve_memory(
         body=PalaceRetrieveRequest(
             query=body.query,
             room_id=body.room_id,
+            room_filter_ids=body.room_ids,
             limit=body.limit,
             candidate_limit=body.candidate_limit,
             include_neighbor_chunks=body.include_neighbor_chunks,
@@ -2330,6 +2371,7 @@ async def _batched_scope_results(
     query_vector: list[float] | None,
     query_embedding_error: EmbeddingRequestError | None,
     caps_by_label: dict[str, int],
+    room_ids: list[uuid.UUID] | None = None,
 ) -> dict[str, list]:
     """Search many scopes with one query and split the hits back per scope.
 
@@ -2366,6 +2408,7 @@ async def _batched_scope_results(
             date_to=body.date_to,
             scope_labels=labels,
             per_scope_candidate_cap=per_scope_candidate_cap,
+            room_ids=room_ids,
             include_derived_artifacts=body.include_derived_artifacts,
             corpus_class=body.corpus_class,
             query_vector=query_vector,
@@ -2438,6 +2481,9 @@ async def retrieve_agent_memory(
         body
     )
     pattern_resolution = await _resolve_agent_scope_patterns(db, tenant_id=tenant_id, body=body)
+    room_filter_ids = await resolve_room_wing_filter(
+        db, tenant_id, room=body.room, wing=body.wing
+    )
     delegated_decision = _evaluate_delegated_agent_memory_policy(
         tenant_id=tenant_id,
         body=body,
@@ -2526,6 +2572,7 @@ async def retrieve_agent_memory(
                 min_score=body.min_score,
                 date_from=body.date_from,
                 date_to=body.date_to,
+                room_ids=room_filter_ids,
                 include_derived_artifacts=body.include_derived_artifacts,
                 retrieval_lens=body.retrieval_lens,
                 scope=scope,
@@ -2556,6 +2603,7 @@ async def retrieve_agent_memory(
                 _scope_label_from_memory_scope(scope): _route_candidate_limit(scope)
                 for scope in batched_scopes
             },
+            room_ids=room_filter_ids,
         )
         aggregated_stage_timings_ms["batched_search"] = aggregated_stage_timings_ms.get("batched_search", 0.0) + _duration_ms(batched_started_at)
         for scope_index in batched_indexes:
@@ -2588,6 +2636,7 @@ async def retrieve_agent_memory(
                 min_score=body.min_score,
                 date_from=body.date_from,
                 date_to=body.date_to,
+                room_ids=room_filter_ids,
                 include_derived_artifacts=body.include_derived_artifacts,
                 retrieval_lens=body.retrieval_lens,
                 scope=tenant_shared_scope,
@@ -2648,6 +2697,7 @@ async def retrieve_agent_memory(
                 min_score=body.min_score,
                 date_from=body.date_from,
                 date_to=body.date_to,
+                room_ids=room_filter_ids,
                 exclude_private_memory_scopes=True,
                 include_derived_artifacts=body.include_derived_artifacts,
                 query_vector=query_vector,

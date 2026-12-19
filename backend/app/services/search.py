@@ -27,6 +27,7 @@ from app.services.item_dates import source_date_evidence
 from app.services.retrieval_provenance import build_retrieval_provenance, classify_retrieval_trust
 from app.services.retrieval_hints import report_retrieval_hint_candidates, score_retrieval_hints_for_items
 from app.services.retrieval_lenses import resolve_retrieval_lens
+from app.services.tag_vocabulary import resolve_tag_filters
 from app.services.typesafe import (
     NoulRequest,
     TypeSafeClient,
@@ -61,6 +62,11 @@ _MAX_LEXICAL_RESCUE_BONUS = 0.28
 _SOURCE_AUTHORITY_URL_BONUS = 0.04
 _SOURCE_AUTHORITY_METADATA_BONUS = 0.03
 _SOURCE_OPERATIONAL_TAG_BONUS = 0.025
+# Earned by a candidate whose tag is both authoritative and a canonical
+# vocabulary term. There is no bonus for a canonical topic term on its own:
+# every item is about something, so a topic bonus would reward vocabulary
+# membership instead of evidence quality.
+_CANONICAL_AUTHORITY_TERM_BONUS = 0.02
 
 
 class RetrievalDependencyUnavailableError(RuntimeError):
@@ -1179,7 +1185,9 @@ def _lexical_rescue_bonus(query: str, candidate: _SearchCandidate) -> float:
     return min(bonus, _MAX_LEXICAL_RESCUE_BONUS)
 
 
-def _source_aware_adjustments(candidate: _SearchCandidate) -> dict[str, float]:
+def _source_aware_adjustments(
+    candidate: _SearchCandidate, *, canonical_terms: frozenset[str] = frozenset()
+) -> dict[str, float]:
     adjustments: dict[str, float] = {}
     source_url = (candidate.source_url or "").lower()
     tags = {tag.lower() for tag in candidate.tags}
@@ -1192,6 +1200,8 @@ def _source_aware_adjustments(candidate: _SearchCandidate) -> dict[str, float]:
         adjustments["authority_url"] = _SOURCE_AUTHORITY_URL_BONUS
     if tags & _AUTHORITY_TAGS or authority in {"primary", "official", "governing"}:
         adjustments["authority_metadata"] = _SOURCE_AUTHORITY_METADATA_BONUS
+    if canonical_terms and (tags & _AUTHORITY_TAGS) and (tags & canonical_terms):
+        adjustments["canonical_authority_term"] = _CANONICAL_AUTHORITY_TERM_BONUS
     if tags & _OPERATIONAL_TAGS:
         adjustments["operational_tags"] = _SOURCE_OPERATIONAL_TAG_BONUS
     if candidate.source_type in _LOW_SIGNAL_SOURCE_TYPES or source_kind in _LOW_SIGNAL_SOURCE_TYPES:
@@ -1297,6 +1307,7 @@ def _score_candidate(
     relationship_graph_score: float | None = None,
     relationship_graph_weight: float = 1.0,
     retrieval_hint_score: float | None = None,
+    canonical_terms: frozenset[str] = frozenset(),
 ) -> tuple[float, dict[str, float]]:
     adjustments: dict[str, float] = {}
     curated_source_bonus = _CURATED_SOURCE_BONUS.get(candidate.source_type, 0.0)
@@ -1334,7 +1345,9 @@ def _score_candidate(
         if governance_currentness["state"] == "superseded":
             adjustments["governance_superseded"] = -_GOVERNANCE_SUPERSEDED_PENALTY
     if source_ranking_enabled and intent.allow_strict_source_boosts:
-        adjustments.update(_source_aware_adjustments(candidate))
+        adjustments.update(
+            _source_aware_adjustments(candidate, canonical_terms=canonical_terms)
+        )
         adjustments.update(_nist_source_role_adjustments(query, candidate))
     if relationship_graph_score:
         adjustments["relationship_graph"] = min(
@@ -1769,6 +1782,13 @@ class SearchService:
     ) -> list[SearchResult]:
         self.last_sql_timings_ms: dict[str, float] = {}
         self.last_candidate_strategy = "standard"
+        if tags:
+            # Aliases and merged terms resolve to canonical keys before the SQL
+            # filter sees them, so a filter for an old term still reaches the
+            # items tagged with its merge target.
+            tags = await resolve_tag_filters(
+                self.db, self.tenant_id, tags, tags_mode=tags_mode
+            )
         lens_profile = resolve_retrieval_lens(retrieval_lens)
         derived_artifacts_requested = include_derived_artifacts or _tags_request_derived_artifacts(tags)
         query_intent = _apply_derived_artifact_policy(
@@ -1793,6 +1813,24 @@ class SearchService:
                 query_vec = None
 
         vec_str = "[" + ",".join(str(v) for v in query_vec) + "]" if query_vec is not None else None
+
+        canonical_terms: frozenset[str] = frozenset()
+        try:
+            canonical_terms = frozenset(
+                (
+                    await self.db.execute(
+                        text(
+                            "SELECT term_key FROM tag_terms"
+                            " WHERE tenant_id = :tenant_id AND kind = 'tag' AND status = 'active'"
+                        ),
+                        {"tenant_id": self.tenant_id},
+                    )
+                ).scalars()
+            )
+        except Exception:
+            # The scoring bonus is a ranking improvement, never a precondition.
+            # A catalog that cannot be read leaves the score exactly as it was.
+            canonical_terms = frozenset()
 
         # Generate semantic and lexical candidates independently before applying the
         # existing weighted rerank. The old query ranked the complete eligible corpus,
@@ -2319,6 +2357,7 @@ class SearchService:
                     relationship_graph_score=relationship_graph_scores.get(candidate.item_id),
                     relationship_graph_weight=lens_profile.graph_signal_weight,
                     retrieval_hint_score=hint_scores.get(candidate.item_id),
+                    canonical_terms=canonical_terms,
                 ),
                 candidate,
             )
