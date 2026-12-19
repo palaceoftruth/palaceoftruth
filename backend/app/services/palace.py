@@ -5281,21 +5281,21 @@ async def _placement_settings(db: AsyncSession, tenant_id: str) -> "PlacementSet
     carries the value on its row.
     """
     defaults = PlacementSettings(
-        DEFAULT_PLACEMENT_CONFIDENCE_THRESHOLD,
-        DEFAULT_ROOM_REUSE_SIMILARITY_THRESHOLD,
+        float(settings.taxonomy_placement_confidence_threshold),
+        float(settings.taxonomy_room_reuse_similarity_threshold),
         False,
     )
     try:
-        settings = await db.get(TenantTaxonomySettings, tenant_id)
+        row = await db.get(TenantTaxonomySettings, tenant_id)
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("placement settings unavailable for tenant %s: %s", tenant_id, exc)
         return defaults
-    if settings is None:
+    if row is None:
         return defaults
     return PlacementSettings(
-        float(settings.placement_confidence_threshold),
-        float(settings.room_reuse_similarity_threshold),
-        bool(settings.shadow_mode),
+        float(row.placement_confidence_threshold),
+        float(row.room_reuse_similarity_threshold),
+        bool(row.shadow_mode),
     )
 
 

@@ -351,6 +351,10 @@ class Settings(BaseSettings):
     retrieval_hint_rescue_enabled: bool = False
     retrieval_hint_rescue_min_score: float = 0.8
     retrieval_hint_rescue_limit: int = 3
+    # Taxonomy placement defaults for a tenant with no tenant_taxonomy_settings
+    # row. A tenant row overrides both values. See docs/taxonomy.md.
+    taxonomy_placement_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    taxonomy_room_reuse_similarity_threshold: float = Field(default=0.82, ge=0.0, le=1.0)
     retrieval_second_stage_reranker_enabled: bool = False
     retrieval_second_stage_reranker_provider: str = ""
     retrieval_second_stage_reranker_candidate_limit: int = 20
