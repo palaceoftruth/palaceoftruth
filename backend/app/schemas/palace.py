@@ -396,6 +396,9 @@ class PalaceOverview(BaseModel):
 class PalaceRetrieveRequest(BaseModel):
     query: str
     room_id: uuid.UUID | None = None
+    # A filter, not a route: results must be members of one of these rooms.
+    # None keeps the room routing behaviour.
+    room_filter_ids: list[uuid.UUID] | None = None
     limit: int = Field(5, ge=1, le=50)
     candidate_limit: int | None = Field(None, ge=1, le=200)
     include_neighbor_chunks: bool = False
