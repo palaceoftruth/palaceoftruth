@@ -4155,6 +4155,23 @@ async def retrieve_palace(
     include_derived_artifacts = getattr(body, "include_derived_artifacts", False)
     retrieval_lens = getattr(body, "retrieval_lens", None)
     corpus_class = getattr(body, "corpus_class", "all")
+    room_filter_ids = getattr(body, "room_filter_ids", None)
+    if room_filter_ids is not None:
+        # A room or wing filter is a constraint on where a result may live, not
+        # a routing hint. It replaces the routed candidate set and is never
+        # widened by tunnels or a global merge.
+        allowed = set(
+            (
+                await db.execute(
+                    select(Room.id).where(
+                        Room.tenant_id == tenant_id,
+                        Room.id.in_(room_filter_ids),
+                    )
+                )
+            ).scalars()
+        )
+        candidate_room_ids = [room_id for room_id in room_filter_ids if room_id in allowed]
+
     if candidate_room_ids:
         results = await timed_search(
             reason="room_scoped",

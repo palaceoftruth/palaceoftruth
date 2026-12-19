@@ -757,6 +757,9 @@ class MemoryRetrieveRequest(BaseModel):
     min_score: float | None = None
     date_from: datetime | None = None
     date_to: datetime | None = None
+    # Restricts results to the given rooms instead of routing. Set by callers
+    # that resolved a room or wing filter; None leaves routing untouched.
+    room_ids: list[uuid.UUID] | None = None
     scope: MemoryScope = Field(default_factory=MemoryScope)
     corpus_class: Literal["all", "raw_capture", "curated_memory_entry"] = "all"
     room_id: uuid.UUID | None = None
@@ -918,11 +921,27 @@ class AgentMemoryRetrieveRequest(BaseModel):
     min_score: float | None = None
     date_from: datetime | None = None
     date_to: datetime | None = None
+    # A room or wing filter: results must live in the named room, or in any room
+    # of the named wing. Both are optional and unset by default, so an existing
+    # caller is unchanged. A name that matches nothing yields no results rather
+    # than an unfiltered search.
+    room: str | None = None
+    wing: str | None = None
 
     @field_validator("query")
     @classmethod
     def agent_query_not_blank(cls, value: str) -> str:
         return _validate_not_blank(value, "query")
+
+    @field_validator("room", "wing")
+    @classmethod
+    def room_wing_not_blank(cls, value: str | None, info) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(f"{info.field_name} must not be blank")
+        return stripped
 
     @field_validator("agent_scope_key", "session_scope_key")
     @classmethod

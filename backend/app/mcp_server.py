@@ -1497,6 +1497,8 @@ class SecondBrainApiClient:
         min_score: float | None,
         date_from: str | None,
         date_to: str | None,
+        room: str | None = None,
+        wing: str | None = None,
         include_agent_scope_keys: list[str] | None = None,
         include_agent_scope_patterns: list[str] | None = None,
         agent_scope_pattern_limit: int = 5,
@@ -1532,6 +1534,10 @@ class SecondBrainApiClient:
             "date_from": _normalize_optional_timestamp("date_from", date_from),
             "date_to": _normalize_optional_timestamp("date_to", date_to),
         }
+        if room is not None:
+            payload["room"] = room
+        if wing is not None:
+            payload["wing"] = wing
         return await self._request_json("POST", "/api/v1/memory/retrieve-agent", json_body=payload, required_scope="read")
 
     async def semantic_recall_memory(
@@ -3099,6 +3105,8 @@ async def retrieve_agent_memory(
     min_score: float | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    room: str | None = None,
+    wing: str | None = None,
 ) -> dict[str, Any]:
     """Retrieve agent context across allowed own-agent, selected workspace, shared, and public corpus routes."""
     runtime = _runtime(ctx)
@@ -3138,6 +3146,8 @@ async def retrieve_agent_memory(
             min_score=min_score,
             date_from=date_from,
             date_to=date_to,
+            room=room,
+            wing=wing,
         ),
     )
 
@@ -3227,6 +3237,8 @@ async def palace_search(
     min_score: float | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    room: str | None = None,
+    wing: str | None = None,
 ) -> dict[str, Any]:
     """Codex-friendly alias for route-aware Palace memory recall."""
     return await retrieve_agent_memory(
@@ -3255,6 +3267,8 @@ async def palace_search(
         min_score=min_score,
         date_from=date_from,
         date_to=date_to,
+        room=room,
+        wing=wing,
     )
 
 
@@ -3420,6 +3434,7 @@ async def palace_remember(
     webhook_url: str | None = None,
     enable_ai_enrichment: bool = False,
     relationship_policy: str = "immediate",
+    placement: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write durable memory only to an explicit or configured scoped destination.
 
@@ -3436,6 +3451,23 @@ async def palace_remember(
     if isinstance(resolved_scope, dict):
         return resolved_scope
     resolved_scope_type, resolved_scope_key = resolved_scope
+    if placement is not None:
+        # An explicit placement beats every derived signal. It rides in the
+        # item metadata under the key the placement router reads first, and it
+        # is optional, so a caller that never sends it behaves as before.
+        if not isinstance(placement, dict):
+            raise ValueError("placement must be an object with wing and/or room")
+        placement_wing = str(placement.get("wing") or "").strip()
+        placement_room = str(placement.get("room") or "").strip()
+        if not placement_wing and not placement_room:
+            raise ValueError("placement needs a wing or a room")
+        metadata = {
+            **(metadata or {}),
+            "palace": {
+                "wing": placement_wing or None,
+                "room": placement_room or None,
+            },
+        }
     return await create_memory_entry(
         title=title,
         body=body,
