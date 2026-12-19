@@ -23,35 +23,72 @@ def _vocab() -> Vocabulary:
 
 
 @pytest.mark.asyncio
-async def test_alias_filter_resolves_to_the_canonical_key(monkeypatch):
+async def test_alias_filter_resolves_to_the_canonical_key():
+    # A fake session: begin_nested returns an async context manager.
+    class _FakeSession:
+        def begin_nested(self):
+            class _Ctx:
+                async def __aenter__(self_inner):
+                    return self_inner
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _Ctx()
+
     async def fake_load(db, tenant_id):
         return _vocab()
 
-    monkeypatch.setattr(tag_vocabulary, "load_vocabulary", fake_load)
-    resolved = await resolve_tag_filters(object(), "t1", ["pricing-narrative"])
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(tag_vocabulary, "_load_vocabulary", fake_load)
+    resolved = await resolve_tag_filters(_FakeSession(), "t1", ["pricing-narrative"])
     assert "pricing" in resolved
     assert "pricing-narrative" in resolved  # items not yet rewritten still match
 
 
 @pytest.mark.asyncio
-async def test_merged_term_filter_reaches_the_target_in_any_mode(monkeypatch):
+async def test_merged_term_filter_reaches_the_target_in_any_mode():
+    class _FakeSession:
+        def begin_nested(self):
+            class _Ctx:
+                async def __aenter__(self_inner):
+                    return self_inner
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _Ctx()
+
     async def fake_load(db, tenant_id):
         return _vocab()
 
-    monkeypatch.setattr(tag_vocabulary, "load_vocabulary", fake_load)
-    any_mode = await resolve_tag_filters(object(), "t1", ["options-trading"], tags_mode="any")
-    all_mode = await resolve_tag_filters(object(), "t1", ["options-trading"], tags_mode="all")
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(tag_vocabulary, "_load_vocabulary", fake_load)
+    any_mode = await resolve_tag_filters(db := _FakeSession(), "t1", ["options-trading"], tags_mode="any")
+    all_mode = await resolve_tag_filters(db, "t1", ["options-trading"], tags_mode="all")
     assert "iron condor" in any_mode
     assert all_mode == ["iron condor"]
 
 
 @pytest.mark.asyncio
-async def test_unknown_tag_stays_as_given_and_is_normalized(monkeypatch):
+async def test_unknown_tag_stays_as_given_and_is_normalized():
+    class _FakeSession:
+        def begin_nested(self):
+            class _Ctx:
+                async def __aenter__(self_inner):
+                    return self_inner
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _Ctx()
+
     async def fake_load(db, tenant_id):
         return _vocab()
 
-    monkeypatch.setattr(tag_vocabulary, "load_vocabulary", fake_load)
-    resolved = await resolve_tag_filters(object(), "t1", ["  Some Tag  "])
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(tag_vocabulary, "_load_vocabulary", fake_load)
+    resolved = await resolve_tag_filters(_FakeSession(), "t1", ["  Some Tag  "])
     assert resolved == ["some tag"]
 
 

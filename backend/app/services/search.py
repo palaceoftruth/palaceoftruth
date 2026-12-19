@@ -1816,17 +1816,20 @@ class SearchService:
 
         canonical_terms: frozenset[str] = frozenset()
         try:
-            canonical_terms = frozenset(
-                (
-                    await self.db.execute(
-                        text(
-                            "SELECT term_key FROM tag_terms"
-                            " WHERE tenant_id = :tenant_id AND kind = 'tag' AND status = 'active'"
-                        ),
-                        {"tenant_id": self.tenant_id},
-                    )
-                ).scalars()
-            )
+            # A nested transaction keeps a failed catalog read from aborting
+            # the search transaction under a restricted role.
+            async with self.db.begin_nested():
+                canonical_terms = frozenset(
+                    (
+                        await self.db.execute(
+                            text(
+                                "SELECT term_key FROM tag_terms"
+                                " WHERE tenant_id = :tenant_id AND kind = 'tag' AND status = 'active'"
+                            ),
+                            {"tenant_id": self.tenant_id},
+                        )
+                    ).scalars()
+                )
         except Exception:
             # The scoring bonus is a ranking improvement, never a precondition.
             # A catalog that cannot be read leaves the score exactly as it was.

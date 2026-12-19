@@ -167,7 +167,15 @@ async def resolve_tag_filters(
     """
     if not tags:
         return tags
-    vocabulary = await load_vocabulary(db, tenant_id)
+    try:
+        # A nested transaction keeps a failed catalog read from aborting the
+        # caller's transaction. Under a restricted role that cannot read the
+        # settings table, this path is skipped without poisoning the search.
+        async with db.begin_nested():
+            vocabulary = await _load_vocabulary(db, tenant_id)
+    except Exception as exc:  # pragma: no cover - defensive, exercised by fakes
+        logger.warning("taxonomy filter resolution unavailable for tenant %s: %s", tenant_id, exc)
+        vocabulary = Vocabulary()
     resolved: list[str] = []
     for raw in tags:
         key = normalize_term_key(str(raw))
