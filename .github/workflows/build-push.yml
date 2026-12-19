@@ -196,6 +196,13 @@ jobs:
             --required-capture-set currentness-regression \
             --require-current-source-ranking-mode currentness-aware
 
+      - name: Run Palace placement eval gate
+        working-directory: backend
+        run: |
+          # Fails the lane when palace, route or tag-coverage accuracy drops
+          # below the committed baseline, or when rooms per 100 items rises.
+          uv run --frozen --python 3.12 python scripts/palace_eval.py
+
       - name: Generate CI-safe agent memory reports
         working-directory: backend
         run: |

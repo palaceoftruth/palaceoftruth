@@ -366,6 +366,13 @@ def test_validation_lanes_cover_full_backend_extension_browser_and_policy_checks
     assert "--ignore=tests/test_build_push_workflow.py" in backend_step["run"]
     assert "--ignore-glob='tests/test_helm_*.py'" in backend_step["run"]
 
+    eval_step = next(
+        step
+        for step in jobs["backend-fast"]["steps"]
+        if step.get("name") == "Run Palace placement eval gate"
+    )
+    assert "scripts/palace_eval.py" in eval_step["run"]
+
     database_step = next(
         step
         for step in jobs["backend-database"]["steps"]

@@ -127,7 +127,6 @@ def evaluate_fixture(payload: dict[str, Any]) -> dict[str, Any]:
     flat_hits = 0
     palace_hits = 0
     route_hits = 0
-    route_total = 0
     query_reports: list[dict[str, Any]] = []
 
     for query_row in payload["queries"]:
@@ -135,8 +134,12 @@ def evaluate_fixture(payload: dict[str, Any]) -> dict[str, Any]:
         expected_item_id = query_row["expected_item_id"]
         if expected_item_id not in item_ids:
             raise ValueError(f"Unknown expected_item_id in Palace eval fixture: {expected_item_id}")
-        expected_wing = query_row.get("expected_wing")
-        expected_room = query_row.get("expected_room")
+        expected_wing = str(query_row.get("expected_wing") or "").strip()
+        expected_room = str(query_row.get("expected_room") or "").strip()
+        if not expected_wing or not expected_room:
+            raise ValueError(
+                f"Palace eval query {query!r} must declare both expected_wing and expected_room"
+            )
 
         flat_top = _top_item(query, items)
         flat_hit = flat_top.id == expected_item_id
@@ -154,14 +157,8 @@ def evaluate_fixture(payload: dict[str, Any]) -> dict[str, Any]:
         palace_hits += int(palace_hit)
 
         routed_wing, routed_room = selected_room[0]
-        route_hit = True
-        if expected_wing is not None:
-            route_hit = route_hit and routed_wing == expected_wing
-        if expected_room is not None:
-            route_hit = route_hit and routed_room == expected_room
-        if expected_wing is not None or expected_room is not None:
-            route_total += 1
-            route_hits += int(route_hit)
+        route_hit = routed_wing == expected_wing and routed_room == expected_room
+        route_hits += int(route_hit)
 
         query_report = {
             "query": query,
@@ -181,7 +178,12 @@ def evaluate_fixture(payload: dict[str, Any]) -> dict[str, Any]:
     total = len(payload["queries"])
     flat_accuracy = flat_hits / total if total else 0.0
     palace_accuracy = palace_hits / total if total else 0.0
-    route_accuracy = route_hits / route_total if route_total else None
+    route_accuracy = route_hits / total if total else 0.0
+    item_total = len(items)
+    tagged_items = sum(1 for item in items if item.tags)
+    tag_coverage = tagged_items / item_total if item_total else 0.0
+    room_count = len(rooms)
+    new_rooms_per_100_items = (room_count / item_total * 100.0) if item_total else 0.0
 
     return {
         "flat": {
@@ -196,12 +198,59 @@ def evaluate_fixture(payload: dict[str, Any]) -> dict[str, Any]:
         },
         "routing": {
             "hits": route_hits,
-            "total": route_total,
+            "total": total,
             "accuracy": route_accuracy,
         },
         "delta": palace_accuracy - flat_accuracy,
+        "tag_coverage": {
+            "tagged_items": tagged_items,
+            "total": item_total,
+            "coverage": round(tag_coverage, 4),
+        },
+        "new_rooms": {
+            "rooms": room_count,
+            "items": item_total,
+            "per_100_items": round(new_rooms_per_100_items, 2),
+        },
         "queries": query_reports,
     }
+
+
+def compare_to_baseline(report: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
+    """Return the regressions against the committed Palace eval baseline.
+
+    Higher is better for the three accuracy numbers and for tag coverage.
+    New rooms per 100 items is a ceiling. A key absent from the baseline is
+    skipped, so adding a metric never breaks an older baseline file.
+    """
+    regressions: list[str] = []
+
+    def at_least(label: str, value: float, key: str) -> None:
+        target = baseline.get(key)
+        if target is None:
+            return
+        floor = float(target)
+        if value + 1e-9 < floor:
+            regressions.append(f"{label}: {value:.4f} below baseline {floor:.4f}")
+
+    def at_most(label: str, value: float, key: str) -> None:
+        target = baseline.get(key)
+        if target is None:
+            return
+        ceiling = float(target)
+        if value - 1e-9 > ceiling:
+            regressions.append(f"{label}: {value:.2f} above ceiling {ceiling:.2f}")
+
+    at_least("palace accuracy", float(report["palace"]["accuracy"]), "min_palace_accuracy")
+    at_least("route accuracy", float(report["routing"]["accuracy"]), "min_route_accuracy")
+    at_least("accuracy delta", float(report["delta"]), "min_accuracy_delta")
+    at_least("tag coverage", float(report["tag_coverage"]["coverage"]), "min_tag_coverage")
+    at_most(
+        "new rooms per 100 items",
+        float(report["new_rooms"]["per_100_items"]),
+        "max_new_rooms_per_100_items",
+    )
+    return regressions
 
 
 def validate_reward_fixture(payload: dict[str, Any], *, path: Path | None = None) -> None:
