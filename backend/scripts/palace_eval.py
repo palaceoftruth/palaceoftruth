@@ -17,6 +17,7 @@ os.environ.setdefault("LLM_API_KEY", "test-openrouter-key")
 os.environ.setdefault("API_KEY", "test-api-key")
 
 from app.evals.palace import (
+    compare_to_baseline,
     evaluate_fixture,
     evaluate_reward_fixture,
     load_eval_baseline,
@@ -32,6 +33,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run the Palace retrieval regression harness.")
     parser.add_argument("--json", action="store_true", help="Print the full report as JSON.")
     parser.add_argument(
+        "--fixture",
+        default=str(fixture_path),
+        help="Palace eval fixture to score (default: tests/fixtures/palace_eval_fixture.json).",
+    )
+    parser.add_argument(
+        "--baseline",
+        default=str(baseline_path),
+        help="Baseline thresholds to gate against (default: tests/fixtures/palace_eval_baseline.json).",
+    )
+    parser.add_argument(
         "--reward-json",
         action="store_true",
         help="Print the reward-style retrieval and answer trajectory report as JSON.",
@@ -43,12 +54,13 @@ def main() -> int:
         print(json.dumps(evaluate_reward_fixture(load_reward_eval_fixture(reward_fixture_path)), indent=2))
         return 0
 
-    report = evaluate_fixture(load_eval_fixture(fixture_path))
-    baseline = load_eval_baseline(baseline_path)
+    report = evaluate_fixture(load_eval_fixture(args.fixture))
+    baseline = load_eval_baseline(args.baseline)
+    regressions = compare_to_baseline(report, baseline)
 
     if args.json:
-        print(json.dumps({"baseline": baseline, "report": report}, indent=2))
-        return 0
+        print(json.dumps({"baseline": baseline, "report": report, "regressions": regressions}, indent=2))
+        return 1 if regressions else 0
 
     print("Palace retrieval regression harness")
     print(f"Flat accuracy:   {report['flat']['hits']}/{report['flat']['total']} ({report['flat']['accuracy']:.2f})")
@@ -59,10 +71,22 @@ def main() -> int:
     )
     print(f"Delta:           {report['delta']:+.2f}")
     print(
+        "Tag coverage:    "
+        f"{report['tag_coverage']['tagged_items']}/{report['tag_coverage']['total']} "
+        f"({report['tag_coverage']['coverage']:.2f})"
+    )
+    print(
+        "New rooms:       "
+        f"{report['new_rooms']['rooms']} rooms for {report['new_rooms']['items']} items "
+        f"({report['new_rooms']['per_100_items']:.1f} per 100 items)"
+    )
+    print(
         "Thresholds:      "
         f"palace>={baseline['min_palace_accuracy']:.2f}, "
         f"route>={baseline['min_route_accuracy']:.2f}, "
-        f"delta>={baseline['min_accuracy_delta']:.2f}"
+        f"delta>={baseline['min_accuracy_delta']:.2f}, "
+        f"coverage>={baseline['min_tag_coverage']:.2f}, "
+        f"rooms/100<={baseline['max_new_rooms_per_100_items']:.1f}"
     )
 
     for query in report["queries"]:
@@ -72,6 +96,12 @@ def main() -> int:
             f"{query['palace_wing']} / {query['palace_room']} / {query['palace_top_item_id']}"
         )
 
+    if regressions:
+        print("Eval gate FAILED:")
+        for regression in regressions:
+            print(f"- {regression}")
+        return 1
+    print("Eval gate passed.")
     return 0
 
 

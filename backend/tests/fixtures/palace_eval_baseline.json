@@ -1,5 +1,16 @@
 {
+  "schema_version": 1,
+  "recorded_from": "backend/scripts/palace_eval.py on tests/fixtures/palace_eval_fixture.json. The harness scores the fixture with the shipped placement helpers and reads no database state, so the numbers reproduce on a fresh database.",
   "min_palace_accuracy": 1.0,
   "min_route_accuracy": 1.0,
-  "min_accuracy_delta": 0.3
+  "min_accuracy_delta": 0.3,
+  "min_tag_coverage": 1.0,
+  "max_new_rooms_per_100_items": 75.0,
+  "reasons": {
+    "min_palace_accuracy": "7 of 7 queries return the expected item inside the routed room (1.00); one miss is a regression.",
+    "min_route_accuracy": "Every query now declares expected_wing and expected_room, and all 7 route to the declared room (1.00).",
+    "min_accuracy_delta": "Palace led flat by 0.43 (1.00 vs 0.57); the 0.30 floor keeps the advantage without pinning the flat score.",
+    "min_tag_coverage": "All 8 fixture items carry at least one tag (1.00); a drop means tagging stopped covering items.",
+    "max_new_rooms_per_100_items": "Placement builds 6 rooms for the 8 fixture items (75 per 100); a rise means title or tag fallback started inventing rooms."
+  }
 }

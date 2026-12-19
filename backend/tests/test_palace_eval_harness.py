@@ -1,8 +1,13 @@
+import copy
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from app.evals.palace import (
+    compare_to_baseline,
     evaluate_fixture,
     evaluate_reward_fixture,
     load_eval_baseline,
@@ -10,6 +15,9 @@ from app.evals.palace import (
     load_reward_eval_fixture,
     validate_reward_fixture,
 )
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+EVAL_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "palace_eval.py"
 
 
 def test_palace_eval_harness_beats_flat_baseline() -> None:
@@ -35,6 +43,105 @@ def test_palace_eval_fixture_covers_dogfood_retrieval_surfaces() -> None:
         assert query["expected_item_id"] in item_ids
         assert query.get("expected_wing")
         assert query.get("expected_room")
+
+
+def test_evaluate_fixture_requires_expected_wing_and_room() -> None:
+    fixture = load_eval_fixture(FIXTURES_DIR / "palace_eval_fixture.json")
+    fixture["queries"][0].pop("expected_room")
+    with pytest.raises(ValueError, match="expected_wing and expected_room"):
+        evaluate_fixture(fixture)
+
+    fixture = load_eval_fixture(FIXTURES_DIR / "palace_eval_fixture.json")
+    fixture["queries"][0]["expected_wing"] = "   "
+    with pytest.raises(ValueError, match="expected_wing and expected_room"):
+        evaluate_fixture(fixture)
+
+
+def test_eval_report_carries_tag_coverage_and_new_room_metrics() -> None:
+    report = evaluate_fixture(load_eval_fixture(FIXTURES_DIR / "palace_eval_fixture.json"))
+
+    assert report["routing"]["total"] == report["palace"]["total"] == 7
+    assert report["tag_coverage"] == {"tagged_items": 8, "total": 8, "coverage": 1.0}
+    assert report["new_rooms"] == {"rooms": 6, "items": 8, "per_100_items": 75.0}
+
+
+def test_compare_to_baseline_passes_the_committed_fixture() -> None:
+    report = evaluate_fixture(load_eval_fixture(FIXTURES_DIR / "palace_eval_fixture.json"))
+    baseline = load_eval_baseline(FIXTURES_DIR / "palace_eval_baseline.json")
+
+    assert compare_to_baseline(report, baseline) == []
+    assert set(baseline["reasons"]) == {
+        "min_palace_accuracy",
+        "min_route_accuracy",
+        "min_accuracy_delta",
+        "min_tag_coverage",
+        "max_new_rooms_per_100_items",
+    }
+
+
+def test_compare_to_baseline_flags_a_placement_regression() -> None:
+    report = evaluate_fixture(load_eval_fixture(FIXTURES_DIR / "palace_eval_fixture.json"))
+    baseline = load_eval_baseline(FIXTURES_DIR / "palace_eval_baseline.json")
+
+    regressed = copy.deepcopy(report)
+    regressed["routing"]["hits"] = 6
+    regressed["routing"]["accuracy"] = 6 / 7
+    assert any(
+        "route accuracy" in message
+        for message in compare_to_baseline(regressed, baseline)
+    )
+
+    regressed = copy.deepcopy(report)
+    regressed["tag_coverage"]["coverage"] = 0.75
+    assert any(
+        "tag coverage" in message
+        for message in compare_to_baseline(regressed, baseline)
+    )
+
+    regressed = copy.deepcopy(report)
+    regressed["new_rooms"]["per_100_items"] = 87.5
+    assert any(
+        "new rooms per 100 items" in message
+        for message in compare_to_baseline(regressed, baseline)
+    )
+
+
+def _run_eval_script(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(EVAL_SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_palace_eval_script_passes_on_the_committed_fixture() -> None:
+    result = _run_eval_script()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Flat accuracy:" in result.stdout
+    assert "Palace accuracy:" in result.stdout
+    assert "Route accuracy:" in result.stdout
+    assert "Tag coverage:" in result.stdout
+    assert "New rooms:" in result.stdout
+    assert "Eval gate passed." in result.stdout
+
+
+def test_palace_eval_script_fails_on_a_deliberate_placement_regression(
+    tmp_path: Path,
+) -> None:
+    fixture = json.loads(
+        (FIXTURES_DIR / "palace_eval_fixture.json").read_text(encoding="utf-8")
+    )
+    fixture["queries"][0]["expected_room"] = "A Room That Does Not Exist"
+    regressed_path = tmp_path / "regressed_fixture.json"
+    regressed_path.write_text(json.dumps(fixture), encoding="utf-8")
+
+    result = _run_eval_script("--fixture", str(regressed_path))
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Eval gate FAILED" in result.stdout
+    assert "route accuracy" in result.stdout
 
 
 def test_palace_reward_eval_scores_synthetic_retrieval_answer_trajectories() -> None:
