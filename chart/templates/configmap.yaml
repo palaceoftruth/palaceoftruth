@@ -116,6 +116,8 @@ data:
   RETRIEVAL_HINT_RANKING_MAX_BONUS: {{ .Values.config.retrievalHintRankingMaxBonus | quote }}
   RETRIEVAL_HINT_REPORT_ENABLED: {{ .Values.config.retrievalHintReportEnabled | quote }}
   RETRIEVAL_HINT_REPORT_LIMIT: {{ .Values.config.retrievalHintReportLimit | quote }}
+  TAXONOMY_PLACEMENT_CONFIDENCE_THRESHOLD: {{ .Values.config.taxonomyPlacementConfidenceThreshold | quote }}
+  TAXONOMY_ROOM_REUSE_SIMILARITY_THRESHOLD: {{ .Values.config.taxonomyRoomReuseSimilarityThreshold | quote }}
   RETRIEVAL_SECOND_STAGE_RERANKER_ENABLED: {{ .Values.config.retrievalSecondStageRerankerEnabled | quote }}
   RETRIEVAL_SECOND_STAGE_RERANKER_PROVIDER: {{ .Values.config.retrievalSecondStageRerankerProvider | quote }}
   RETRIEVAL_SECOND_STAGE_RERANKER_CANDIDATE_LIMIT: {{ .Values.config.retrievalSecondStageRerankerCandidateLimit | quote }}

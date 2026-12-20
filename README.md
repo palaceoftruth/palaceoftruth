@@ -273,6 +273,9 @@ docs/                         Design notes and API reference
   contract in full
 - [docs/item-governance.md](docs/item-governance.md): item ownership,
   verification, currentness, and audit trail
+- [docs/taxonomy.md](docs/taxonomy.md): the three-layer taxonomy, the
+  vocabulary and merge rules, placement and the Inbox room, the eval gate,
+  the backfill command, and the upgrade path
 - [docs/palace-oauth-scope-catalog.md](docs/palace-oauth-scope-catalog.md):
   supported MCP OAuth scopes and token examples
 - [docs/palace-oauth-mcp-runtime-rollout.md](docs/palace-oauth-mcp-runtime-rollout.md):

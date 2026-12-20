@@ -53,6 +53,10 @@ class ImportTermIn(BaseModel):
     label: str | None = None
     kind: str = "tag"
     aliases: list[str] = Field(default_factory=list)
+    # Optional catalog placement pair. Give both or neither; the service
+    # refuses a term with only one half.
+    wing: str | None = None
+    room: str | None = None
 
 
 class ImportPreviewIn(BaseModel):
@@ -65,6 +69,8 @@ class ImportEntryOut(BaseModel):
     action: str
     reason: str | None = None
     aliases: list[str] = Field(default_factory=list)
+    wing: str | None = None
+    room: str | None = None
 
 
 class ImportPlanOut(BaseModel):

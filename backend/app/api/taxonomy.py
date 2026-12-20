@@ -229,6 +229,8 @@ async def post_taxonomy_import_preview(
                 action=entry.action,
                 reason=entry.reason,
                 aliases=entry.aliases,
+                wing=entry.wing or None,
+                room=entry.room or None,
             )
             for entry in plan.entries
         ],

@@ -162,6 +162,11 @@ config:
   retrievalHintRankingMaxBonus: "0.06"
   retrievalHintReportEnabled: "false"
   retrievalHintReportLimit: "5"
+  # Taxonomy defaults for a tenant with no tenant_taxonomy_settings row. The
+  # tenant row wins when present. The vocabulary stays dark (enabled=false)
+  # until a tenant row enables it. See docs/taxonomy.md.
+  taxonomyPlacementConfidenceThreshold: "0.6"
+  taxonomyRoomReuseSimilarityThreshold: "0.82"
   retrievalSecondStageRerankerEnabled: "false"
   # "lexical-overlap" runs in-process. "jev" posts each candidate's title,
   # summary, and chunk text to the TypeSafe API, so it additionally requires
