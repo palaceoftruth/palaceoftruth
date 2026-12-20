@@ -13,7 +13,7 @@ import uuid
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 from time import perf_counter
@@ -28,12 +28,14 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.models.canon import CanonPage
 from app.models.embedding import Embedding
 from app.models.item import Item
 from app.models.job import Job, JobProgressEvent
 from app.models.palace import (
     PalaceDirtyItem,
     PalaceRoomEvent,
+    PalaceRoomMerge,
     PalaceRun,
     PalaceTenantState,
     PlacementProposal,
@@ -82,7 +84,10 @@ from app.schemas.palace import (
     PalaceRoomArtifactBlocker,
     PalaceRoomArtifactHealthSummary,
     PalaceRoomDetail,
+    PalaceRoomMergeRequest,
+    PalaceRoomMergeResponse,
     PalaceRoomSummary,
+    PalaceRoomUnmergeResponse,
     PalaceRoomUpdate,
     PalaceRunSummary,
     PalaceSectionFreshness,
@@ -1257,7 +1262,7 @@ def _infer_room_stable_key(item: Item, wing_name: str, room_name: str) -> str:
 
 
 def _room_status(generation: int, target_generation: int, active_generation: int | None, *, room_state: str = "active") -> PalaceSectionFreshness:
-    if room_state == "redirected":
+    if room_state in ("redirected", "merged"):
         return PalaceSectionFreshness(
             status="redirected",
             generation=generation,
@@ -3106,6 +3111,9 @@ async def build_overview(db: AsyncSession, tenant_id: str) -> PalaceOverview:
         await db.execute(
             select(Room)
             .where(Room.tenant_id == tenant_id)
+            # A merged room keeps its row for the redirect and for unmerge, but
+            # it is not a room the overview lists: the count drops by one.
+            .where(Room.state != "merged")
             .order_by(Room.name.asc())
         )
     ).scalars().all()
@@ -3342,8 +3350,13 @@ async def update_room(
     room = await db.get(Room, room_id)
     if room is None or room.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="Room not found")
-    if room.state == "redirected":
-        raise HTTPException(status_code=409, detail="Redirected rooms cannot be renamed")
+    if room.state in ("redirected", "merged"):
+        detail = (
+            "Merged rooms cannot be renamed"
+            if room.state == "merged"
+            else "Redirected rooms cannot be renamed"
+        )
+        raise HTTPException(status_code=409, detail=detail)
 
     old_name = room.name
     if old_name != body.name:
@@ -3363,6 +3376,348 @@ async def update_room(
         )
         await db.commit()
     return await get_room_detail(db, tenant_id, room.id)
+
+
+@dataclass
+class RoomMergePlan:
+    """Source memberships split by whether the target already holds the row."""
+
+    to_move: list[RoomMembership]
+    to_dedupe: list[RoomMembership]
+    items_affected: int
+
+
+def _plan_room_merge(
+    source_memberships: Sequence[RoomMembership],
+    target_keys: set[tuple[uuid.UUID, str]],
+) -> RoomMergePlan:
+    """A (item, source) pair is unique per room, so a target row wins over a source one."""
+    to_move: list[RoomMembership] = []
+    to_dedupe: list[RoomMembership] = []
+    for membership in source_memberships:
+        key = (membership.item_id, membership.source)
+        if key in target_keys:
+            to_dedupe.append(membership)
+        else:
+            to_move.append(membership)
+    return RoomMergePlan(
+        to_move=to_move,
+        to_dedupe=to_dedupe,
+        items_affected=len({membership.item_id for membership in source_memberships}),
+    )
+
+
+def _absorb_duplicate_room_membership(
+    existing: RoomMembership, duplicate: RoomMembership
+) -> None:
+    """Fold a duplicate source row into the target row with the same item and source."""
+    if float(duplicate.confidence or 0.0) > float(existing.confidence or 0.0):
+        existing.confidence = duplicate.confidence
+        existing.placement_reason = duplicate.placement_reason or existing.placement_reason
+    if existing.note is None and duplicate.note is not None:
+        existing.note = duplicate.note
+    if duplicate.membership_kind == "primary":
+        existing.membership_kind = "primary"
+
+
+def _room_membership_snapshot_entry(membership: RoomMembership, outcome: str) -> dict[str, Any]:
+    return {
+        "membership_id": str(membership.id),
+        "item_id": str(membership.item_id),
+        "membership_kind": membership.membership_kind,
+        "source": membership.source,
+        "confidence": float(membership.confidence),
+        "placement_reason": membership.placement_reason,
+        "note": membership.note,
+        "outcome": outcome,
+    }
+
+
+def _room_merge_response(
+    merge: PalaceRoomMerge,
+    source: Room,
+    target: Room,
+    *,
+    preview: bool,
+    idempotent: bool,
+) -> PalaceRoomMergeResponse:
+    return PalaceRoomMergeResponse(
+        preview=preview,
+        merge_id=merge.id,
+        idempotent=idempotent,
+        source_room_id=source.id,
+        target_room_id=target.id,
+        source_room_name=source.name,
+        target_room_name=target.name,
+        memberships_to_move=int(merge.memberships_moved or 0),
+        memberships_to_dedupe=int(merge.memberships_deduped or 0),
+        items_affected=int(merge.items_affected or 0),
+        target_membership_generation=int(target.membership_generation or 0),
+    )
+
+
+async def _active_room_merge(
+    db: AsyncSession, tenant_id: str, source_room_id: uuid.UUID
+) -> PalaceRoomMerge | None:
+    return await db.scalar(
+        select(PalaceRoomMerge)
+        .where(PalaceRoomMerge.tenant_id == tenant_id)
+        .where(PalaceRoomMerge.source_room_id == source_room_id)
+        .where(PalaceRoomMerge.state == "active")
+        .limit(1)
+    )
+
+
+async def merge_rooms(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    room_id: uuid.UUID,
+    body: PalaceRoomMergeRequest,
+) -> PalaceRoomMergeResponse:
+    """Merge one active room into another active room in the same wing.
+
+    ``body.preview`` returns the plan and writes nothing. A commit moves the
+    source memberships to the target, points the source room at the target with
+    ``redirect_room_id``, sets the source state to ``merged``, keeps the source
+    ``stable_key`` and bumps the target ``membership_generation`` so closets,
+    snapshots and tunnels rebuild. A repeated call with the same pair is a
+    no-op and reports ``idempotent``. Cross-wing, a self merge, a non-active
+    target and a non-active source are refused with 422; a source already
+    merged elsewhere and a source room with a published canon charter are
+    refused with 409.
+    """
+    source = await db.get(Room, room_id)
+    if source is None or source.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="Room not found")
+    target = await db.get(Room, body.target_room_id)
+    if target is None or target.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="Target room not found")
+    if target.id == source.id:
+        raise HTTPException(status_code=422, detail="A room cannot be merged into itself")
+
+    active_merge = await _active_room_merge(db, tenant_id, source.id)
+    if active_merge is not None:
+        if active_merge.target_room_id != target.id:
+            raise HTTPException(status_code=409, detail="Room is already merged into another room")
+        return _room_merge_response(
+            active_merge, source, target, preview=body.preview, idempotent=True
+        )
+    if source.state == "merged" or source.redirect_room_id is not None:
+        raise HTTPException(status_code=409, detail="Room is redirected and cannot be merged")
+    if source.state != "active":
+        raise HTTPException(status_code=422, detail="Only an active room can be merged")
+    if target.state != "active" or target.redirect_room_id is not None:
+        raise HTTPException(status_code=422, detail="The target room must be active")
+    if source.wing_id != target.wing_id:
+        raise HTTPException(status_code=422, detail="Rooms in different wings cannot be merged")
+
+    charter_id = await db.scalar(
+        select(CanonPage.id)
+        .where(CanonPage.tenant_id == tenant_id)
+        .where(CanonPage.room_id == source.id)
+        .where(CanonPage.section == "charter")
+        .where(CanonPage.status == "published")
+        .limit(1)
+    )
+    if charter_id is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Room has a published canon charter; archive or move the charter first",
+        )
+
+    source_memberships = (
+        await db.execute(
+            select(RoomMembership)
+            .where(RoomMembership.tenant_id == tenant_id)
+            .where(RoomMembership.room_id == source.id)
+        )
+    ).scalars().all()
+    target_memberships = (
+        await db.execute(
+            select(RoomMembership)
+            .where(RoomMembership.tenant_id == tenant_id)
+            .where(RoomMembership.room_id == target.id)
+        )
+    ).scalars().all()
+    target_by_key = {(m.item_id, m.source): m for m in target_memberships}
+    plan = _plan_room_merge(list(source_memberships), set(target_by_key))
+    next_generation = int(target.membership_generation or 0) + 1
+
+    if body.preview:
+        return PalaceRoomMergeResponse(
+            preview=True,
+            merge_id=None,
+            idempotent=False,
+            source_room_id=source.id,
+            target_room_id=target.id,
+            source_room_name=source.name,
+            target_room_name=target.name,
+            memberships_to_move=len(plan.to_move),
+            memberships_to_dedupe=len(plan.to_dedupe),
+            items_affected=plan.items_affected,
+            target_membership_generation=next_generation,
+        )
+
+    now = datetime.now(timezone.utc)
+    snapshot = [
+        _room_membership_snapshot_entry(membership, "moved") for membership in plan.to_move
+    ] + [
+        _room_membership_snapshot_entry(membership, "deduped")
+        for membership in plan.to_dedupe
+    ]
+    merge = PalaceRoomMerge(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        source_room_id=source.id,
+        target_room_id=target.id,
+        state="active",
+        memberships_moved=len(plan.to_move),
+        memberships_deduped=len(plan.to_dedupe),
+        items_affected=plan.items_affected,
+        membership_snapshot=snapshot,
+        expires_at=now + timedelta(days=settings.palace_room_merge_retention_days),
+    )
+    db.add(merge)
+    for membership in plan.to_move:
+        membership.room_id = target.id
+    for duplicate in plan.to_dedupe:
+        existing = target_by_key[(duplicate.item_id, duplicate.source)]
+        _absorb_duplicate_room_membership(existing, duplicate)
+        await db.delete(duplicate)
+    source.state = "merged"
+    source.redirect_room_id = target.id
+    target.membership_generation = next_generation
+    db.add(
+        PalaceRoomEvent(
+            tenant_id=tenant_id,
+            room_id=source.id,
+            event_type="merge",
+            payload={
+                "merge_id": str(merge.id),
+                "target_room_id": str(target.id),
+                "memberships_moved": len(plan.to_move),
+                "memberships_deduped": len(plan.to_dedupe),
+                "items_affected": plan.items_affected,
+                "stable_key": source.stable_key,
+            },
+        )
+    )
+    await db.commit()
+    return _room_merge_response(merge, source, target, preview=False, idempotent=False)
+
+
+async def unmerge_rooms(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    room_id: uuid.UUID,
+) -> PalaceRoomUnmergeResponse:
+    """Revert a room merge inside its retention window.
+
+    A moved membership that still sits in the target goes back to the source
+    room. A deduplicated membership is re-created in the source room when no
+    row for the same item and source exists there. Rows changed or removed
+    after the merge are counted in ``memberships_skipped`` and never revived.
+    The merge move changed two rooms, so both membership generations bump.
+    """
+    room = await db.get(Room, room_id)
+    if room is None or room.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="Room not found")
+    merge = await _active_room_merge(db, tenant_id, room.id)
+    if merge is None:
+        raise HTTPException(status_code=409, detail="Room has no active merge to revert")
+    target = await db.get(Room, merge.target_room_id)
+    if target is None or target.tenant_id != tenant_id:
+        raise HTTPException(status_code=409, detail="Merge target room not found")
+
+    now = datetime.now(timezone.utc)
+    expires_at = merge.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at is not None and now > expires_at:
+        raise HTTPException(
+            status_code=409,
+            detail="The merge retention window has passed; the merge cannot be reverted",
+        )
+
+    restored = 0
+    skipped = 0
+    for entry in merge.membership_snapshot or []:
+        outcome = entry.get("outcome")
+        membership_id = entry.get("membership_id")
+        if outcome == "moved" and membership_id:
+            membership = await db.get(RoomMembership, uuid.UUID(str(membership_id)))
+            if (
+                membership is None
+                or membership.tenant_id != tenant_id
+                or membership.room_id != target.id
+            ):
+                skipped += 1
+                continue
+            membership.room_id = room.id
+            restored += 1
+            continue
+        source = entry.get("source") or "auto"
+        item_id = uuid.UUID(str(entry["item_id"]))
+        conflict = await db.scalar(
+            select(RoomMembership.id)
+            .where(RoomMembership.tenant_id == tenant_id)
+            .where(RoomMembership.room_id == room.id)
+            .where(RoomMembership.item_id == item_id)
+            .where(RoomMembership.source == source)
+            .limit(1)
+        )
+        if conflict is not None:
+            skipped += 1
+            continue
+        db.add(
+            RoomMembership(
+                id=uuid.uuid4(),
+                tenant_id=tenant_id,
+                room_id=room.id,
+                item_id=item_id,
+                membership_kind=entry.get("membership_kind") or "primary",
+                source=source,
+                confidence=float(
+                    entry.get("confidence") if entry.get("confidence") is not None else 1.0
+                ),
+                placement_reason=entry.get("placement_reason"),
+                note=entry.get("note"),
+            )
+        )
+        restored += 1
+
+    room.state = "active"
+    room.redirect_room_id = None
+    room.membership_generation = int(room.membership_generation or 0) + 1
+    target.membership_generation = int(target.membership_generation or 0) + 1
+    merge.state = "unmerged"
+    merge.unmerged_at = now
+    db.add(
+        PalaceRoomEvent(
+            tenant_id=tenant_id,
+            room_id=room.id,
+            event_type="unmerge",
+            payload={
+                "merge_id": str(merge.id),
+                "target_room_id": str(target.id),
+                "memberships_restored": restored,
+                "memberships_skipped": skipped,
+                "stable_key": room.stable_key,
+            },
+        )
+    )
+    await db.commit()
+    return PalaceRoomUnmergeResponse(
+        merge_id=merge.id,
+        source_room_id=room.id,
+        target_room_id=target.id,
+        memberships_restored=restored,
+        memberships_skipped=skipped,
+        source_membership_generation=room.membership_generation,
+        target_membership_generation=target.membership_generation,
+    )
 
 
 async def pin_room_membership(

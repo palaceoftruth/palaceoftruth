@@ -17,6 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -866,6 +867,66 @@ class PalaceRoomEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         server_default=func.now(),
+    )
+
+
+class PalaceRoomMerge(Base):
+    """One room merge: what the source room held and where it went.
+
+    The source room keeps its row, its ``stable_key`` and its memberships are
+    moved to the target. ``membership_snapshot`` holds enough of each original
+    source membership to restore it on unmerge inside the retention window.
+    """
+
+    __tablename__ = "palace_room_merges"
+    __table_args__ = (
+        # One active merge per source room; unmerged history stays free.
+        Index(
+            "uq_palace_room_merges_active_source",
+            "tenant_id",
+            "source_room_id",
+            unique=True,
+            postgresql_where=text("state = 'active'"),
+        ),
+        Index("ix_palace_room_merges_tenant_target", "tenant_id", "target_room_id"),
+        CheckConstraint(
+            "state IN ('active', 'unmerged')",
+            name="ck_palace_room_merges_state",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
+    )
+    tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
+    source_room_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("rooms.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    target_room_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("rooms.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    state: Mapped[str] = mapped_column(String(20), server_default="active")
+    memberships_moved: Mapped[int] = mapped_column(Integer, server_default="0")
+    memberships_deduped: Mapped[int] = mapped_column(Integer, server_default="0")
+    items_affected: Mapped[int] = mapped_column(Integer, server_default="0")
+    membership_snapshot: Mapped[list] = mapped_column(JSONB, server_default="[]")
+    merged_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+    )
+    unmerged_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True),
+        nullable=True,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
     )
 
 

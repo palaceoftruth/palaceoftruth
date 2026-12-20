@@ -58,6 +58,9 @@ from app.schemas.palace import (
     PalaceRetrieveRequest,
     PalaceRetrieveResponse,
     PalaceRoomDetail,
+    PalaceRoomMergeRequest,
+    PalaceRoomMergeResponse,
+    PalaceRoomUnmergeResponse,
     PalaceRoomUpdate,
     PalaceRunSummary,
     SyncSourceDeleteResponse,
@@ -82,12 +85,14 @@ from app.services.palace import (
     list_palace_runs,
     list_sync_runs,
     list_sync_sources,
+    merge_rooms,
     pin_room_membership,
     restore_sync_source,
     run_palace_run,
     run_sync_run,
     retrieve_palace,
     unpin_room_membership,
+    unmerge_rooms,
     update_room,
     update_sync_source,
 )
@@ -1393,6 +1398,25 @@ async def patch_palace_room(
     db: AsyncSession = Depends(get_db),
 ) -> PalaceRoomDetail:
     return await update_room(db, tenant_id=request.state.tenant_id, room_id=room_id, body=body)
+
+
+@router.post("/rooms/{room_id}/merge", response_model=PalaceRoomMergeResponse, dependencies=[Depends(require_api_capability("write"))])
+async def merge_palace_room(
+    room_id: uuid.UUID,
+    body: PalaceRoomMergeRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> PalaceRoomMergeResponse:
+    return await merge_rooms(db, tenant_id=request.state.tenant_id, room_id=room_id, body=body)
+
+
+@router.post("/rooms/{room_id}/unmerge", response_model=PalaceRoomUnmergeResponse, dependencies=[Depends(require_api_capability("write"))])
+async def unmerge_palace_room(
+    room_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> PalaceRoomUnmergeResponse:
+    return await unmerge_rooms(db, tenant_id=request.state.tenant_id, room_id=room_id)
 
 
 @router.post("/retrieve", response_model=PalaceRetrieveResponse, dependencies=[Depends(require_api_capability("read"))])

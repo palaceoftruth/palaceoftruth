@@ -344,7 +344,7 @@ export interface PalaceRoomSummary {
   wing_id: string;
   name: string;
   stable_key: string;
-  state: "active" | "redirected";
+  state: "active" | "redirected" | "merged";
   item_count: number;
   summary: string | null;
   membership_status: PalaceSectionFreshness;

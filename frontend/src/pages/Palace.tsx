@@ -942,10 +942,10 @@ export default function Palace() {
                             setRoomNameDraft(roomDetail.room.name);
                             setEditingRoomName(true);
                           }}
-                          disabled={roomDetail.room.state === "redirected"}
+                          disabled={roomDetail.room.state !== "active"}
                           className="sb-button-ghost px-2 py-1.5"
                           aria-label="Rename room"
-                          title={roomDetail.room.state === "redirected" ? "Redirected rooms cannot be renamed" : "Rename room"}
+                          title={roomDetail.room.state === "merged" ? "Merged rooms cannot be renamed" : roomDetail.room.state === "redirected" ? "Redirected rooms cannot be renamed" : "Rename room"}
                         >
                           <Pencil className="h-4 w-4" />
                         </button>

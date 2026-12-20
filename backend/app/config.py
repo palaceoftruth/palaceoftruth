@@ -355,6 +355,9 @@ class Settings(BaseSettings):
     # row. A tenant row overrides both values. See docs/taxonomy.md.
     taxonomy_placement_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
     taxonomy_room_reuse_similarity_threshold: float = Field(default=0.82, ge=0.0, le=1.0)
+    # A merged room can be reverted until this many days after the merge.
+    # Unmerge refuses after the window closes; the merge record stays.
+    palace_room_merge_retention_days: int = Field(default=7, ge=1)
     retrieval_second_stage_reranker_enabled: bool = False
     retrieval_second_stage_reranker_provider: str = ""
     retrieval_second_stage_reranker_candidate_limit: int = 20

@@ -20,7 +20,7 @@ from app.services.retrieval_lenses import validate_retrieval_lens_name
 
 PalaceSectionStatus = Literal["fresh", "stale", "indexing", "redirected"]
 PalaceMembershipSource = Literal["auto", "pinned"]
-PalaceRoomState = Literal["active", "redirected"]
+PalaceRoomState = Literal["active", "redirected", "merged"]
 PalaceRunStatus = Literal["queued", "routing", "snapshotting", "tunneling", "completed", "failed"]
 SyncRunStatus = Literal["queued", "running", "completed", "failed"]
 SyncSourceStatus = Literal["active", "disabled"]
@@ -380,6 +380,37 @@ class PalaceRoomUpdate(BaseModel):
     @classmethod
     def validate_name(cls, value: str) -> str:
         return _not_blank(value, "name")
+
+
+class PalaceRoomMergeRequest(BaseModel):
+    """Merge one room into another. ``preview`` reports the plan and writes nothing."""
+
+    target_room_id: uuid.UUID
+    preview: bool = False
+
+
+class PalaceRoomMergeResponse(BaseModel):
+    preview: bool
+    merge_id: uuid.UUID | None = None
+    idempotent: bool = False
+    source_room_id: uuid.UUID
+    target_room_id: uuid.UUID
+    source_room_name: str
+    target_room_name: str
+    memberships_to_move: int
+    memberships_to_dedupe: int
+    items_affected: int
+    target_membership_generation: int
+
+
+class PalaceRoomUnmergeResponse(BaseModel):
+    merge_id: uuid.UUID
+    source_room_id: uuid.UUID
+    target_room_id: uuid.UUID
+    memberships_restored: int
+    memberships_skipped: int
+    source_membership_generation: int
+    target_membership_generation: int
 
 
 class PalaceOverview(BaseModel):

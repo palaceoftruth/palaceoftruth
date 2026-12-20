@@ -33,6 +33,7 @@ from app.models.palace import (
     MemoryScopeProfile,
     PalaceDirtyItem,
     PalaceRoomEvent,
+    PalaceRoomMerge,
     PalaceRun,
     PalaceTenantState,
     Room,
@@ -112,4 +113,5 @@ __all__ = [
     "PalaceRun",
     "PalaceDirtyItem",
     "PalaceRoomEvent",
+    "PalaceRoomMerge",
 ]
