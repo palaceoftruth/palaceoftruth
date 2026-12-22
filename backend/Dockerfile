@@ -15,13 +15,6 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
-# CI is not a deployable runtime image. It keeps uv only to run the locked test
-# groups without adding those packages to an application image.
-FROM backend-builder AS backend-ci
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --all-groups --no-install-project
-CMD ["python", "-m", "pytest"]
-
 FROM python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36 AS runtime-base
 # Apply Debian security updates the pinned base image predates. The image
 # digest stays pinned for reproducibility, so without this the backend and
@@ -40,6 +33,21 @@ RUN groupadd --gid 10001 palace \
     && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/palace palace \
     && mkdir -p /tmp/palaceoftruth \
     && chown palace:palace /tmp/palaceoftruth /home/palace
+
+# CI is not a deployable runtime image. It keeps uv only to run the locked test
+# groups without adding those packages to an application image. It starts from
+# runtime-base rather than backend-builder so its base layers are the same
+# digests the runtime image already pushed; a second upload of the application venv
+# layer under a new digest is what stalled on the trusted runner pool.
+FROM runtime-base AS backend-ci
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+COPY --from=uv /uv /uvx /bin/
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --all-groups --no-install-project
+CMD ["python", "-m", "pytest"]
 
 # The API, MCP adapter, migrations, and release hooks use this lean stage.
 # Inline repository sync is an API contract, so it keeps the Git and SSH

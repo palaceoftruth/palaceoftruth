@@ -769,7 +769,7 @@ jobs:
       # The CI test image is not deployable. Build it after the application
       # images are pushed, attested, signed and scanned, so a fault in this
       # stage cannot hold the release artifacts hostage. The timeout turns a
-      # BuildKit deadlock into a fast failure instead of an hour of silence.
+      # stalled image upload into a fast failure instead of an hour of silence.
       - name: Build and push backend CI image
         id: backend_ci
         timeout-minutes: 20
