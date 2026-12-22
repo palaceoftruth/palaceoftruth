@@ -501,8 +501,16 @@ def test_backend_dockerfile_uses_pinned_locked_image_targets() -> None:
     assert "AS app" in dockerfile
     assert "uv sync --frozen --no-dev --no-install-project" in dockerfile
     assert "uv sync --frozen --all-groups --no-install-project" in dockerfile
-    assert dockerfile.index("AS backend-ci") < dockerfile.index("apt-get install")
-    assert dockerfile.index("AS backend-ci") < dockerfile.index("playwright install")
+    # The CI image starts from runtime-base, so every layer below it is the
+    # same digest the runtime image already pushed and the application venv layer is not
+    # uploaded a second time (SAR-1741). It adds no apt packages or browser
+    # tools of its own.
+    assert "FROM runtime-base AS backend-ci" in dockerfile
+    backend_ci = dockerfile.split("FROM runtime-base AS backend-ci", 1)[1].split("\nFROM ", 1)[0]
+    assert "apt-get" not in backend_ci
+    assert "playwright" not in backend_ci
+    assert "UV_PROJECT_ENVIRONMENT=/opt/venv" in backend_ci
+    assert "--mount=type=cache,target=/root/.cache/uv" in backend_ci
 
     frontend_dockerfile = (REPO_ROOT / "frontend" / "Dockerfile").read_text(encoding="utf-8")
     assert "FROM node:22-alpine@sha256:" in frontend_dockerfile
