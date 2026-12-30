@@ -97,6 +97,12 @@ DEFAULT_API_KEY_SCOPES: tuple[McpOperationScope, ...] = (
     "capture:job:read",
 )
 
+# Scope grant for the API_KEY value the operator sets in the deployment
+# environment. Startup seeds that value as the default tenant key, and the
+# operator who owns the deployment uses it to sign in, so it holds "admin".
+# A key minted later through the admin API still needs "admin" requested.
+BOOTSTRAP_API_KEY_SCOPES: tuple[McpOperationScope, ...] = (*DEFAULT_API_KEY_SCOPES, "admin")
+
 # Required scope for every MCP operation that reaches _run_mcp_operation.
 # Dispatch fails closed on any operation missing an entry, so a new tool cannot
 # ship without an explicit authorization decision. Tool aliases (palace_search,

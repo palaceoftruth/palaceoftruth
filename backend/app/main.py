@@ -75,14 +75,18 @@ _HTTP_METRICS = HttpMetricsRecorder()
 async def _seed_default_api_key() -> None:
     """Seed the static API_KEY from settings as the 'default' tenant key.
 
-    Idempotent — safe to run on every startup.
+    Idempotent — safe to run on every startup. The seeded key carries the
+    bootstrap grant, which includes "admin", so the operator who owns the
+    deployment can sign in with administration tools. A stored key that lacks
+    "admin" is widened to the bootstrap grant, so an upgrade brings an existing
+    deployment to the same state.
     """
     import json
 
     from sqlalchemy import text as sa_text
 
     from app.auth import secret_hash_candidates
-    from app.mcp_scopes import DEFAULT_API_KEY_SCOPES
+    from app.mcp_scopes import BOOTSTRAP_API_KEY_SCOPES
 
     if not settings.api_key:
         return
@@ -92,10 +96,15 @@ async def _seed_default_api_key() -> None:
     key_hash, legacy_key_hash = secret_hash_candidates(settings.api_key)
 
     async with system_async_session() as db:
-        existing = await db.scalar(
-            sa_text("SELECT 1 FROM api_keys WHERE key_hash IN (:hash, :legacy_hash) LIMIT 1"),
-            {"hash": key_hash, "legacy_hash": legacy_key_hash},
-        )
+        existing = (
+            await db.execute(
+                sa_text(
+                    "SELECT id, scopes, revoked_at FROM api_keys "
+                    "WHERE key_hash IN (:hash, :legacy_hash) LIMIT 1"
+                ),
+                {"hash": key_hash, "legacy_hash": legacy_key_hash},
+            )
+        ).mappings().first()
         if existing is None:
             await db.execute(
                 sa_text(
@@ -105,12 +114,29 @@ async def _seed_default_api_key() -> None:
                 ),
                 {
                     "hash": key_hash,
-                    "scopes": json.dumps(list(DEFAULT_API_KEY_SCOPES)),
+                    "scopes": json.dumps(list(BOOTSTRAP_API_KEY_SCOPES)),
                     "expires_at": datetime.now(timezone.utc) + timedelta(days=settings.api_key_ttl_days),
                 },
             )
             await db.commit()
-    logger.info("Default API key seeded")
+            logger.info("Default API key seeded")
+            return
+
+        if existing["revoked_at"] is not None:
+            return
+        stored = existing["scopes"]
+        if isinstance(stored, str):
+            stored = json.loads(stored)
+        scopes = list(stored or [])
+        if "admin" in scopes:
+            return
+        scopes.append("admin")
+        await db.execute(
+            sa_text("UPDATE api_keys SET scopes = CAST(:scopes AS jsonb) WHERE id = :id"),
+            {"scopes": json.dumps(scopes), "id": existing["id"]},
+        )
+        await db.commit()
+        logger.info("Default API key granted admin scope")
 
 
 def _parse_default_s3_extensions() -> list[str]:
