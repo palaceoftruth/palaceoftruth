@@ -1,0 +1,11 @@
+name: Self-hosted routing probe
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: self-hosted
+    timeout-minutes: 5
+    steps:
+      - run: echo "self-hosted probe ran on $(hostname)"
