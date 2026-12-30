@@ -94,6 +94,36 @@ The published ports in
 [docker-compose.localhost.yml](docker-compose.localhost.yml) bind to
 `127.0.0.1`. Do not publish them on a shared network.
 
+### First sign-in
+
+Open **Settings** in the UI and paste a tenant API key into the sign-in box.
+The `API_KEY` value from `.env` is seeded at first start as the `default`
+tenant key and holds the `admin` scope, so it signs in for ordinary browsing
+and for administration tools. Select **Enable administration tools for this
+session** when you need to register MCP clients or mint extension pairing
+keys; leave it off for ordinary browsing.
+
+The seeded key expires after `API_KEY_TTL_DAYS` (90 days by default). After it
+expires, sign-in fails and a restart does not renew it. Mint a new key with
+the admin secret:
+
+```bash
+curl -fsS -X POST http://localhost:8000/api/v1/admin/tenants/default/api-keys/rotate \
+  -H "X-Admin-Secret: ${PALACEOFTRUTH_ADMIN_SECRET}" \
+  -H "Content-Type: application/json" \
+  -d '{"description":"admin browser sign-in","revoke_existing":false,"expires_in_days":90,"scopes":["read","write","write:agent","write:workspace","write:session","capture:write","capture:job:read","audit:write","admin"]}'
+```
+
+The response holds `api_key` once. Paste it into **Settings**, select
+**Enable administration tools for this session**, and sign in. The key is
+exchanged for a session cookie and is not kept in the browser. A key without
+the `admin` scope signs in for browsing only; the elevation box cannot add a
+scope the key does not hold.
+
+In a cluster deployment the admin API answers only on the admin host
+(`ADMIN_ALLOWED_HOSTS`, for example `api.<your-domain>`), not on the browser
+host.
+
 To stop the stack:
 
 ```bash

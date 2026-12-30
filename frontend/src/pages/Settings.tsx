@@ -176,6 +176,11 @@ export default function Settings() {
               page scripts cannot read and renews for a rolling 30 days. Agent and service integrations should use MCP
               OAuth or server-side credentials.
             </p>
+            <p className="mt-2 text-sm text-zinc-400">
+              First sign-in: paste the <code className="font-mono text-zinc-300">API_KEY</code> value from the
+              deployment environment, or a tenant key minted by an administrator. Administration tools need a key that
+              holds the <code className="font-mono text-zinc-300">admin</code> scope.
+            </p>
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
