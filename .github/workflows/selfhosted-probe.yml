@@ -4,8 +4,13 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  self-hosted-probe:
     runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - run: echo "self-hosted probe ran on $(hostname)"
+  hosted-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "hosted probe ran on $(hostname)"
