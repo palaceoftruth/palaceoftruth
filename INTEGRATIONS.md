@@ -287,7 +287,9 @@ The frontend does not support a build-time browser API key for cluster installs.
 
 Operators sign in to the UI from **Settings**: paste a tenant API key once, and the backend exchanges it for a short-lived session. The key is never stored in the browser. The session lives in an `HttpOnly` `palace_session` cookie that page scripts cannot read, plus a readable `palace_session_csrf` companion the SPA echoes in the `X-Palace-CSRF` header on every unsafe request. Sessions expire after `BROWSER_SESSION_TTL_SECONDS` (12 hours by default), can be revoked from the UI, and stop working as soon as the API key behind them is revoked.
 
-A session is always narrower than its key. By default it excludes the `admin` scope, so ordinary browsing cannot register MCP clients or mint extension pairing keys. Select **Enable administration tools for this session** at sign-in when you need those, and sign out afterwards.
+The `API_KEY` environment value is seeded as the `default` tenant key, so it signs in for ordinary browsing. It does not hold the `admin` scope. Mint an admin-scoped key with `POST /api/v1/admin/tenants/default/api-keys/rotate` and the `X-Admin-Secret` header; the README section "First sign-in" has the request body. The admin routes answer only on `ADMIN_ALLOWED_HOSTS` (the admin host, for example `api.<your-domain>`), not on the browser host.
+
+A session is always narrower than its key. By default it excludes the `admin` scope, so ordinary browsing cannot register MCP clients or mint extension pairing keys. Select **Enable administration tools for this session** at sign-in when you need those, and sign out afterwards. The elevation takes effect only when the key itself holds `admin`.
 
 ### Optional S3 Credentials for Palace Sync
 
